@@ -137,6 +137,11 @@ def test_alembic_upgrade_and_downgrade_roundtrip(tmp_path: Path) -> None:
         "documents",
         "ingestion_jobs",
         "reviews",
+        "acts",
+        "provisions",
+        "provision_versions",
+        "amendments",
+        "notifications",
     }.issubset(tables)
 
     command.downgrade(alembic_cfg, "base")

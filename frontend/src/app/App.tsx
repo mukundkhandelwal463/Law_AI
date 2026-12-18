@@ -5,12 +5,15 @@ import { Layout } from "../components/Layout";
 import { AuthProvider } from "../lib/authContext";
 import { createQueryClient } from "../lib/queryClient";
 import { AdminIngestionPage } from "../pages/AdminIngestionPage";
+import { AdminLegislationPage } from "../pages/AdminLegislationPage";
 import { AdminPage } from "../pages/AdminPage";
 import { AdminReviewDetailPage } from "../pages/AdminReviewDetailPage";
+import { ConstitutionPage } from "../pages/ConstitutionPage";
 import { DashboardPage } from "../pages/DashboardPage";
 import { ForgotPasswordPage } from "../pages/ForgotPasswordPage";
 import { HomePage } from "../pages/HomePage";
 import { LegalDocumentsPage } from "../pages/LegalDocumentsPage";
+import { LegislationPage } from "../pages/LegislationPage";
 import { LoginPage } from "../pages/LoginPage";
 import { PrivacyPage } from "../pages/PrivacyPage";
 import { ResetPasswordPage } from "../pages/ResetPasswordPage";
@@ -34,6 +37,9 @@ export function App({ queryClient }: AppProps) {
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/status" element={<StatusPage />} />
+              <Route path="/constitution" element={<ConstitutionPage />} />
+              <Route path="/legislation" element={<LegislationPage />} />
+              <Route path="/legislation/:actId" element={<LegislationPage />} />
               <Route path="/library" element={<LegalDocumentsPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />
@@ -45,6 +51,7 @@ export function App({ queryClient }: AppProps) {
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/admin" element={<AdminPage />} />
               <Route path="/admin/ingestion" element={<AdminIngestionPage />} />
+              <Route path="/admin/legislation" element={<AdminLegislationPage />} />
               <Route path="/admin/review/:documentId" element={<AdminReviewDetailPage />} />
             </Routes>
           </Layout>

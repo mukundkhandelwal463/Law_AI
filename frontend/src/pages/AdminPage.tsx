@@ -122,12 +122,20 @@ export function AdminPage() {
             Signed in as {user.email} ({user.role}).
           </p>
         </div>
-        <Link
-          to="/admin/ingestion"
-          className="rounded-lg bg-gold-500 px-4 py-2 text-xs font-semibold text-navy-950 hover:bg-gold-400"
-        >
-          Ingestion &amp; Review Queue
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            to="/admin/ingestion"
+            className="rounded-lg bg-gold-500 px-4 py-2 text-xs font-semibold text-navy-950 hover:bg-gold-400"
+          >
+            Ingestion &amp; Review Queue
+          </Link>
+          <Link
+            to="/admin/legislation"
+            className="rounded-lg border border-gold-400 px-4 py-2 text-xs font-semibold text-gold-300 hover:bg-navy-800"
+          >
+            Structured Legislation
+          </Link>
+        </div>
       </div>
 
       {actionError && (

@@ -21,6 +21,7 @@ from app.core.config import Settings, get_settings
 from app.db.base import SystemMetadata
 from app.db.session import check_database_health, get_db
 from app.ingestion.models import SEARCHABLE_DOCUMENT_STATUSES, Document, DocumentType
+from app.legal.models import VISIBLE_ACT_STATUSES, Act, ActKind, Provision, ProvisionKind
 from app.schemas.system import (
     CorpusCounts,
     HealthResponse,
@@ -151,6 +152,34 @@ def get_system_status(
         for doc_type_val, count_val in rows:
             if doc_type_val in counts:
                 counts[doc_type_val] = int(count_val)
+
+        structured_articles = int(
+            db.execute(
+                select(func.count())
+                .select_from(Provision)
+                .join(Act, Act.id == Provision.act_id)
+                .where(
+                    Act.kind == ActKind.CONSTITUTION.value,
+                    Act.status.in_(VISIBLE_ACT_STATUSES),
+                    Provision.kind == ProvisionKind.ARTICLE.value,
+                )
+            ).scalar_one()
+        )
+        if structured_articles > 0:
+            counts[DocumentType.CONSTITUTION.value] = structured_articles
+
+        structured_acts = int(
+            db.execute(
+                select(func.count())
+                .select_from(Act)
+                .where(
+                    Act.kind != ActKind.CONSTITUTION.value,
+                    Act.status.in_(VISIBLE_ACT_STATUSES),
+                )
+            ).scalar_one()
+        )
+        if structured_acts > 0:
+            counts[DocumentType.LEGISLATION.value] = structured_acts
     except SQLAlchemyError:
         pass
 
@@ -192,7 +221,7 @@ def get_system_status(
                 key="constitution_acts",
                 name="Constitution & Versioned Acts Library",
                 phase=3,
-                status="planned",
+                status="active",
                 summary="Date-aware legislation lookup including BNS/BNSS/BSA 1 July 2024 rules.",
             ),
             ModuleStatusItem(

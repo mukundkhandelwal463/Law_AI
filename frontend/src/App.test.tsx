@@ -357,4 +357,139 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       expect(screen.getByRole("alert")).toHaveTextContent(/403 — Access Denied/i);
     });
   });
+
+  it("renders Constitution Article 21 verbatim text in Constitution Explorer", async () => {
+    window.history.pushState({}, "", "/constitution");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ code: "unauthenticated", message: "Auth required", request_id: "1" }),
+            { status: 401, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/constitution")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              act: {
+                id: "77777777-7777-7777-7777-777777777777",
+                document_id: null,
+                short_title: "Constitution of India",
+                act_number: "Constitution",
+                year: 1950,
+                kind: "constitution",
+                jurisdiction: "central",
+                state: null,
+                enactment_date: null,
+                assent_date: null,
+                publication_date: null,
+                commencement_date: "1950-01-26",
+                repeal_date: null,
+                official_source_url: "https://legislative.gov.in/constitution-of-india/",
+                status: "published",
+              },
+              as_of_date: null,
+              provisions: [
+                {
+                  id: "88888888-8888-8888-8888-888888888888",
+                  act_id: "77777777-7777-7777-7777-777777777777",
+                  kind: "article",
+                  number: "21",
+                  heading: "Protection of life and personal liberty",
+                  parent_id: null,
+                  sort_order: 1,
+                  historical_status: "current_unfiltered",
+                  date_warning: null,
+                  resolved_version: {
+                    id: "99999999-9999-9999-9999-999999999999",
+                    provision_id: "88888888-8888-8888-8888-888888888888",
+                    version_number: 1,
+                    text: "No person shall be deprived of his life or personal liberty except according to procedure established by law.",
+                    effective_from: "1950-01-26",
+                    effective_to: null,
+                    amended_by_document_id: null,
+                    change_note: "Original enactment",
+                    status: "published",
+                    penalty_metadata: null,
+                  },
+                },
+              ],
+              amendments: [],
+              notifications: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.includes("/constitution/21")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              act: {
+                id: "77777777-7777-7777-7777-777777777777",
+                document_id: null,
+                short_title: "Constitution of India",
+                act_number: "Constitution",
+                year: 1950,
+                kind: "constitution",
+                jurisdiction: "central",
+                state: null,
+                enactment_date: null,
+                assent_date: null,
+                publication_date: null,
+                commencement_date: "1950-01-26",
+                repeal_date: null,
+                official_source_url: "https://legislative.gov.in/constitution-of-india/",
+                status: "published",
+              },
+              as_of_date: null,
+              article: {
+                id: "88888888-8888-8888-8888-888888888888",
+                act_id: "77777777-7777-7777-7777-777777777777",
+                kind: "article",
+                number: "21",
+                heading: "Protection of life and personal liberty",
+                parent_id: null,
+                sort_order: 1,
+                historical_status: "current_unfiltered",
+                date_warning: null,
+                resolved_version: {
+                  id: "99999999-9999-9999-9999-999999999999",
+                  provision_id: "88888888-8888-8888-8888-888888888888",
+                  version_number: 1,
+                  text: "No person shall be deprived of his life or personal liberty except according to procedure established by law.",
+                  effective_from: "1950-01-26",
+                  effective_to: null,
+                  amended_by_document_id: null,
+                  change_note: "Original enactment",
+                  status: "published",
+                  penalty_metadata: null,
+                },
+              },
+              all_versions: [],
+              amendments: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Protection of life and personal liberty/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText(/Protection of life and personal liberty/i));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/No person shall be deprived of his life or personal liberty/i)
+      ).toBeInTheDocument();
+    });
+  });
 });

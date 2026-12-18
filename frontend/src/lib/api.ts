@@ -246,6 +246,153 @@ export const DocumentUploadResponseSchema = z.object({
   job: IngestionJobSchema,
 });
 
+export const ActKindSchema = z.enum([
+  "constitution",
+  "central_act",
+  "state_act",
+  "rules",
+  "ordinance",
+]);
+export const JurisdictionLevelSchema = z.enum(["central", "state"]);
+export const ActStatusSchema = z.enum([
+  "in_review",
+  "approved",
+  "published",
+  "repealed",
+  "superseded",
+  "withdrawn",
+]);
+export const ProvisionKindSchema = z.enum([
+  "part",
+  "chapter",
+  "article",
+  "section",
+  "subsection",
+  "proviso",
+  "explanation",
+  "illustration",
+  "schedule",
+]);
+
+export const ProvisionVersionSchema = z.object({
+  id: z.string(),
+  provision_id: z.string(),
+  version_number: z.number(),
+  text: z.string(),
+  effective_from: z.string().nullable(),
+  effective_to: z.string().nullable(),
+  amended_by_document_id: z.string().nullable(),
+  change_note: z.string().nullable(),
+  status: z.string(),
+  penalty_metadata: z.record(z.unknown()).nullable(),
+});
+
+export const ResolvedProvisionSchema = z.object({
+  id: z.string(),
+  act_id: z.string(),
+  kind: ProvisionKindSchema,
+  number: z.string(),
+  heading: z.string(),
+  parent_id: z.string().nullable(),
+  sort_order: z.number(),
+  historical_status: z.string(),
+  date_warning: z.string().nullable(),
+  resolved_version: ProvisionVersionSchema.nullable(),
+});
+
+export const AmendmentSchema = z.object({
+  id: z.string(),
+  target_act_id: z.string(),
+  amending_document_id: z.string().nullable(),
+  title: z.string(),
+  amending_act_number: z.string().nullable(),
+  enactment_date: z.string().nullable(),
+  commencement_date: z.string().nullable(),
+  summary: z.string().nullable(),
+  affected_provisions: z.array(z.string()).nullable(),
+  created_at: z.string(),
+});
+
+export const NotificationSchema = z.object({
+  id: z.string(),
+  act_id: z.string().nullable(),
+  notification_number: z.string(),
+  title: z.string(),
+  issued_by: z.string(),
+  publication_date: z.string().nullable(),
+  effective_date: z.string().nullable(),
+  summary: z.string().nullable(),
+  official_url: z.string().nullable(),
+});
+
+export const ActSummarySchema = z.object({
+  id: z.string(),
+  document_id: z.string().nullable(),
+  short_title: z.string(),
+  act_number: z.string().nullable(),
+  year: z.number(),
+  kind: ActKindSchema,
+  jurisdiction: JurisdictionLevelSchema,
+  state: z.string().nullable(),
+  enactment_date: z.string().nullable(),
+  assent_date: z.string().nullable(),
+  publication_date: z.string().nullable(),
+  commencement_date: z.string().nullable(),
+  repeal_date: z.string().nullable(),
+  official_source_url: z.string().nullable(),
+  status: ActStatusSchema,
+});
+
+export const PaginatedActsSchema = z.object({
+  items: z.array(ActSummarySchema),
+  total: z.number(),
+  page: z.number(),
+  page_size: z.number(),
+});
+
+export const ActDetailSchema = z.object({
+  act: ActSummarySchema,
+  as_of_date: z.string().nullable(),
+  provisions: z.array(ResolvedProvisionSchema),
+  amendments: z.array(AmendmentSchema),
+  notifications: z.array(NotificationSchema),
+});
+
+export const ConstitutionArticleDetailSchema = z.object({
+  act: ActSummarySchema,
+  as_of_date: z.string().nullable(),
+  article: ResolvedProvisionSchema,
+  all_versions: z.array(ProvisionVersionSchema),
+  amendments: z.array(AmendmentSchema),
+});
+
+export const ProvisionComparisonSchema = z.object({
+  provision_id: z.string(),
+  number: z.string(),
+  heading: z.string(),
+  from_date: z.string(),
+  to_date: z.string(),
+  from_resolution: ResolvedProvisionSchema,
+  to_resolution: ResolvedProvisionSchema,
+  text_changed: z.boolean(),
+});
+
+export const CriminalCodeCheckSchema = z.object({
+  event_date: z.string().nullable(),
+  regime: z.string(),
+  applicable_codes: z.array(z.string()),
+  superseded_codes: z.array(z.string()),
+  transition_date: z.string(),
+  guidance: z.string(),
+  requires_event_date: z.boolean(),
+});
+
+export const ParseDocumentToActResponseSchema = z.object({
+  act: ActSummarySchema,
+  provisions_created: z.number(),
+  warnings: z.array(z.string()),
+});
+
 export const ErrorEnvelopeSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -275,6 +422,15 @@ export type DocumentSummary = z.infer<typeof DocumentSummarySchema>;
 export type DocumentDetail = z.infer<typeof DocumentDetailSchema>;
 export type PaginatedDocumentsResponse = z.infer<typeof PaginatedDocumentsSchema>;
 export type DocumentUploadResponse = z.infer<typeof DocumentUploadResponseSchema>;
+export type ActKind = z.infer<typeof ActKindSchema>;
+export type JurisdictionLevel = z.infer<typeof JurisdictionLevelSchema>;
+export type ActSummary = z.infer<typeof ActSummarySchema>;
+export type PaginatedActsResponse = z.infer<typeof PaginatedActsSchema>;
+export type ActDetailResponse = z.infer<typeof ActDetailSchema>;
+export type ConstitutionArticleDetailResponse = z.infer<typeof ConstitutionArticleDetailSchema>;
+export type ProvisionComparisonResponse = z.infer<typeof ProvisionComparisonSchema>;
+export type CriminalCodeCheckResponse = z.infer<typeof CriminalCodeCheckSchema>;
+export type ParseDocumentToActResponse = z.infer<typeof ParseDocumentToActResponseSchema>;
 
 let inMemoryCsrfToken: string | null = null;
 
@@ -597,4 +753,150 @@ export function searchApprovedDocuments(params: {
   }
   qs.set("page", String(params.page ?? 1));
   return requestJson(`/legal/documents?${qs.toString()}`, PaginatedDocumentsSchema);
+}
+
+export function fetchConstitution(params?: {
+  as_of?: string;
+  q?: string;
+}): Promise<ActDetailResponse> {
+  const qs = new URLSearchParams();
+  if (params?.as_of) {
+    qs.set("as_of", params.as_of);
+  }
+  if (params?.q?.trim()) {
+    qs.set("q", params.q.trim());
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return requestJson(`/constitution${suffix}`, ActDetailSchema);
+}
+
+export function fetchConstitutionArticle(
+  articleNumber: string,
+  asOf?: string
+): Promise<ConstitutionArticleDetailResponse> {
+  const suffix = asOf ? `?as_of=${encodeURIComponent(asOf)}` : "";
+  return requestJson(
+    `/constitution/${encodeURIComponent(articleNumber)}${suffix}`,
+    ConstitutionArticleDetailSchema
+  );
+}
+
+export function fetchLegislation(params?: {
+  kind?: ActKind | "";
+  jurisdiction?: JurisdictionLevel | "";
+  state?: string;
+  q?: string;
+  page?: number;
+}): Promise<PaginatedActsResponse> {
+  const qs = new URLSearchParams();
+  if (params?.kind) {
+    qs.set("kind", params.kind);
+  }
+  if (params?.jurisdiction) {
+    qs.set("jurisdiction", params.jurisdiction);
+  }
+  if (params?.state?.trim()) {
+    qs.set("state", params.state.trim());
+  }
+  if (params?.q?.trim()) {
+    qs.set("q", params.q.trim());
+  }
+  qs.set("page", String(params?.page ?? 1));
+  return requestJson(`/legislation?${qs.toString()}`, PaginatedActsSchema);
+}
+
+export function fetchLegislationDetail(params: {
+  actId: string;
+  as_of?: string;
+  q?: string;
+}): Promise<ActDetailResponse> {
+  const qs = new URLSearchParams();
+  if (params.as_of) {
+    qs.set("as_of", params.as_of);
+  }
+  if (params.q?.trim()) {
+    qs.set("q", params.q.trim());
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return requestJson(`/legislation/${params.actId}${suffix}`, ActDetailSchema);
+}
+
+export function compareProvisionAcrossDates(params: {
+  actId: string;
+  provisionId: string;
+  fromDate: string;
+  toDate: string;
+}): Promise<ProvisionComparisonResponse> {
+  const qs = new URLSearchParams({
+    from_date: params.fromDate,
+    to_date: params.toDate,
+  });
+  return requestJson(
+    `/legislation/${params.actId}/provisions/${params.provisionId}/compare?${qs.toString()}`,
+    ProvisionComparisonSchema
+  );
+}
+
+export function checkCriminalCodeRegime(
+  eventDate?: string
+): Promise<CriminalCodeCheckResponse> {
+  const suffix = eventDate ? `?event_date=${encodeURIComponent(eventDate)}` : "";
+  return requestJson(`/legal/criminal-code-check${suffix}`, CriminalCodeCheckSchema);
+}
+
+export function adminCreateAct(payload: {
+  short_title: string;
+  act_number?: string;
+  year: number;
+  kind: ActKind;
+  jurisdiction: JurisdictionLevel;
+  state?: string;
+  enactment_date?: string;
+  assent_date?: string;
+  publication_date?: string;
+  commencement_date?: string;
+  repeal_date?: string;
+  official_source_url?: string;
+}): Promise<ActSummary> {
+  return requestJson("/admin/legislation/acts", ActSummarySchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function adminParseDocumentToAct(
+  documentId: string,
+  payload: {
+    short_title: string;
+    act_number?: string;
+    year: number;
+    kind: ActKind;
+    jurisdiction: JurisdictionLevel;
+    state?: string;
+    commencement_date?: string;
+    official_source_url?: string;
+    publish: boolean;
+  }
+): Promise<ParseDocumentToActResponse> {
+  return requestJson(
+    `/admin/legislation/parse-document/${documentId}`,
+    ParseDocumentToActResponseSchema,
+    { method: "POST", body: payload }
+  );
+}
+
+export function adminAddProvisionVersion(
+  provisionId: string,
+  payload: {
+    text: string;
+    effective_from: string;
+    effective_to?: string;
+    change_note?: string;
+  }
+): Promise<z.infer<typeof ProvisionVersionSchema>> {
+  return requestJson(
+    `/admin/legislation/provisions/${provisionId}/versions`,
+    ProvisionVersionSchema,
+    { method: "POST", body: payload }
+  );
 }

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import app.auth.models  # noqa: F401
 import app.ingestion.models  # noqa: F401
+import app.legal.models  # noqa: F401
 import pytest
 from app.api.v1.health import collect_readiness_checks
 from app.auth.email_service import DevOutboxEmailAdapter, EmailAdapter, get_email_adapter
