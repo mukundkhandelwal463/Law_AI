@@ -1680,4 +1680,51 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       expect(screen.getByText(/Verified Ed25519 \+ SHA-256 \(5 docs\)/i)).toBeInTheDocument();
     });
   });
+
+  it("Phase 13 /offline renders Windows 11 local diagnostics and setup instructions", async () => {
+    window.history.pushState({}, "", "/offline");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ code: "unauthenticated", message: "Not logged in", request_id: "r1" }),
+            { status: 401, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/offline/status")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              app_mode: "offline",
+              offline_ready: true,
+              database_backend: "sqlite",
+              storage_backend: "local",
+              vector_backend: "local-persistent-json",
+              offline_data_dir: "C:\\BharatLaw\\data\\offline",
+              llm_provider: "ollama",
+              llm_base_url: "http://127.0.0.1:11434",
+              ollama_reachable: false,
+              ollama_models: [],
+              published_documents_count: 3,
+              tauri_scaffold_present: true,
+              desktop_binary_note: "Tauri 2 Windows 11 scaffold ready.",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Local Offline App & Setup Hub/i)).toBeInTheDocument();
+      expect(screen.getByText(/Active Mode: OFFLINE/i)).toBeInTheDocument();
+      expect(screen.getByText(/local-persistent-json/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/Scaffold Ready/i).length).toBeGreaterThanOrEqual(1);
+    });
+  });
 });

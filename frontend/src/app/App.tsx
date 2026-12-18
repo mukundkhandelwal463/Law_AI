@@ -25,6 +25,7 @@ import { LegalDocumentsPage } from "../pages/LegalDocumentsPage";
 import { LegalResearchPage } from "../pages/LegalResearchPage";
 import { LegislationPage } from "../pages/LegislationPage";
 import { LoginPage } from "../pages/LoginPage";
+import { OfflinePage } from "../pages/OfflinePage";
 import { PrivacyPage } from "../pages/PrivacyPage";
 import { ResetPasswordPage } from "../pages/ResetPasswordPage";
 import { SignupPage } from "../pages/SignupPage";
@@ -56,6 +57,7 @@ export function App({ queryClient }: AppProps) {
               <Route path="/judgments/:judgmentId" element={<JudgmentDetailPage />} />
               <Route path="/books" element={<BooksLibraryPage />} />
               <Route path="/library" element={<LegalDocumentsPage />} />
+              <Route path="/offline" element={<OfflinePage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />
               <Route path="/login" element={<LoginPage />} />

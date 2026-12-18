@@ -16,6 +16,7 @@ const publicNavItems = [
   { to: "/judgments", label: "Judgments" },
   { to: "/books", label: "Legal Books" },
   { to: "/library", label: "Corpus Library" },
+  { to: "/offline", label: "Offline App" },
   { to: "/status", label: "System Readiness" },
   { to: "/privacy", label: "Privacy & DPDP" },
   { to: "/terms", label: "Legal Notice" },
@@ -165,7 +166,7 @@ export function Layout({ children }: LayoutProps) {
       <footer className="border-t border-slate-200 bg-white px-6 py-6 text-xs text-slate-600">
         <div className="mx-auto flex max-w-6xl flex-col justify-between gap-2 sm:flex-row sm:items-center">
           <p>
-            BharatLaw AI · Online Edition v1.0 (Phases 0–12 Active) · Self-Hosted Open-Weight Architecture
+            BharatLaw AI · Phase 13 Windows 11 Offline-Ready Edition · Self-Hosted Open-Weight Architecture
           </p>
           <div className="flex gap-4">
             <Link to="/status" className="hover:text-navy-900 hover:underline">

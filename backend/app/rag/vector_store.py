@@ -1,7 +1,9 @@
 """Vector store implementations (Qdrant online + in-memory cosine adapter for tests/local)."""
 
+import json
 from collections.abc import Mapping, Sequence
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from qdrant_client import QdrantClient
@@ -49,20 +51,54 @@ def _payload_matches_filters(payload: Mapping[str, Any], filters: Mapping[str, A
 
 
 class InMemoryVectorStore(VectorStore):
-    """Thread-safe local cosine vector store mirroring Qdrant filtering semantics."""
+    """Thread-safe local cosine vector store with optional JSON persistence for offline mode."""
 
-    def __init__(self) -> None:
+    def __init__(self, persist_path: Path | None = None) -> None:
+        self._persist_path = persist_path
         self._collections: dict[str, dict[str, tuple[list[float], dict[str, Any]]]] = {}
+        if self._persist_path is not None and self._persist_path.exists():
+            self._load()
+
+    def _load(self) -> None:
+        if self._persist_path is None or not self._persist_path.exists():
+            return
+        try:
+            raw = json.loads(self._persist_path.read_text(encoding="utf-8"))
+            loaded: dict[str, dict[str, tuple[list[float], dict[str, Any]]]] = {}
+            for col_name, items in raw.items():
+                col_map: dict[str, tuple[list[float], dict[str, Any]]] = {}
+                for vid, pair in items.items():
+                    vec_raw, payload_raw = pair
+                    col_map[str(vid)] = ([float(x) for x in vec_raw], dict(payload_raw))
+                loaded[str(col_name)] = col_map
+            self._collections = loaded
+        except (OSError, json.JSONDecodeError, ValueError, TypeError):
+            self._collections = {}
+
+    def _save(self) -> None:
+        if self._persist_path is None:
+            return
+        self._persist_path.parent.mkdir(parents=True, exist_ok=True)
+        serializable = {
+            col_name: {vid: [vec, payload] for vid, (vec, payload) in items.items()}
+            for col_name, items in self._collections.items()
+        }
+        tmp_path = self._persist_path.with_suffix(".tmp")
+        tmp_path.write_text(json.dumps(serializable), encoding="utf-8")
+        tmp_path.replace(self._persist_path)
 
     def clear(self) -> None:
         self._collections.clear()
+        self._save()
 
     async def health_check(self) -> AdapterHealth:
-        return AdapterHealth(
-            status="ok",
-            backend="in-memory-cosine",
-            detail="Local vector store active",
+        backend = "local-persistent-json" if self._persist_path else "in-memory-cosine"
+        detail = (
+            f"Persistent local vector index ({self._persist_path.name})"
+            if self._persist_path
+            else "Local vector store active"
         )
+        return AdapterHealth(status="ok", backend=backend, detail=detail)
 
     async def upsert_vectors(
         self,
@@ -74,6 +110,7 @@ class InMemoryVectorStore(VectorStore):
         bucket = self._collections.setdefault(collection, {})
         for vec_id, vec, payload in zip(ids, vectors, payloads, strict=True):
             bucket[vec_id] = ([float(x) for x in vec], dict(payload))
+        self._save()
 
     async def delete_by_document(self, collection: str, document_id: str) -> None:
         bucket = self._collections.get(collection)
@@ -84,6 +121,7 @@ class InMemoryVectorStore(VectorStore):
         ]
         for vid in to_delete:
             del bucket[vid]
+        self._save()
 
     async def search_vectors(
         self,
@@ -209,10 +247,17 @@ class QdrantVectorStore(VectorStore):
 
 
 _LOCAL_VECTOR_STORE_SINGLETON = InMemoryVectorStore()
+_OFFLINE_VECTOR_STORES: dict[str, InMemoryVectorStore] = {}
 
 
 def get_vector_store(settings: Settings) -> VectorStore:
-    """Resolve Qdrant in non-test environments, else use local in-memory vector store."""
+    """Resolve Qdrant (online prod), persistent JSON vectors (offline), or memory (dev/test)."""
+    if settings.APP_MODE == "offline":
+        vec_path = Path(settings.OFFLINE_DATA_DIR).resolve() / "vectors.json"
+        key = str(vec_path)
+        if key not in _OFFLINE_VECTOR_STORES:
+            _OFFLINE_VECTOR_STORES[key] = InMemoryVectorStore(persist_path=vec_path)
+        return _OFFLINE_VECTOR_STORES[key]
     if settings.APP_ENV in ("staging", "production"):
         return QdrantVectorStore(url=settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY)
     return _LOCAL_VECTOR_STORE_SINGLETON

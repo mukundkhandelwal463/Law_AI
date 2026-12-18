@@ -33,7 +33,7 @@ export const ModuleStatusSchema = z.object({
 export const SystemStatusResponseSchema = z.object({
   app: z.string(),
   version: z.string(),
-  edition: z.literal("online"),
+  edition: z.enum(["online", "offline"]),
   offline_ready_architecture: z.boolean(),
   llm_mode: z.string(),
   corpus_counts: z.object({
@@ -1072,6 +1072,30 @@ export const ModelCatalogueSchema = z.object({
   updated_at: z.string(),
 });
 
+export const OfflineStatusSchema = z.object({
+  app_mode: z.string(),
+  offline_ready: z.boolean(),
+  database_backend: z.string(),
+  storage_backend: z.string(),
+  vector_backend: z.string(),
+  offline_data_dir: z.string(),
+  llm_provider: z.string(),
+  llm_base_url: z.string(),
+  ollama_reachable: z.boolean(),
+  ollama_models: z.array(z.string()),
+  published_documents_count: z.number(),
+  tauri_scaffold_present: z.boolean(),
+  desktop_binary_note: z.string(),
+});
+
+export const OfflineImportResponseSchema = z.object({
+  package_id: z.string(),
+  imported_documents: z.number(),
+  skipped_documents: z.number(),
+  imported_chunks: z.number(),
+  verified_documents: z.number(),
+});
+
 export const ErrorEnvelopeSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -1163,6 +1187,8 @@ export type UpdateRunItem = z.infer<typeof UpdateRunSchema>;
 export type DataPackageItem = z.infer<typeof DataPackageSchema>;
 export type PackageVerificationResult = z.infer<typeof PackageVerificationSchema>;
 export type ModelCatalogueItem = z.infer<typeof ModelCatalogueSchema>;
+export type OfflineStatusResponse = z.infer<typeof OfflineStatusSchema>;
+export type OfflineImportResponse = z.infer<typeof OfflineImportResponseSchema>;
 
 let inMemoryCsrfToken: string | null = null;
 
@@ -2196,5 +2222,16 @@ export function adminUpsertModel(payload: {
   return requestJson("/admin/models", ModelCatalogueSchema, {
     method: "POST",
     body: payload,
+  });
+}
+
+export function fetchOfflineStatus(): Promise<OfflineStatusResponse> {
+  return requestJson("/offline/status", OfflineStatusSchema);
+}
+
+export function importOfflineSignedPackage(formData: FormData): Promise<OfflineImportResponse> {
+  return requestJson("/offline/packages/import", OfflineImportResponseSchema, {
+    method: "POST",
+    body: formData,
   });
 }

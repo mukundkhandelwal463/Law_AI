@@ -50,7 +50,7 @@ class SystemStatusResponse(BaseModel):
 
     app: str
     version: str
-    edition: Literal["online"]
+    edition: Literal["online", "offline"]
     offline_ready_architecture: bool
     llm_mode: str
     corpus_counts: CorpusCounts

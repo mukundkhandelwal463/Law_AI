@@ -22,6 +22,7 @@ from app.judgments.importer import (
     LocalJudgmentArchiveFeed,
     run_judgment_import,
 )
+from app.offline.importer import import_signed_package_offline
 from app.ops.backup import create_portable_backup, restore_portable_backup
 from app.ops.demo_seed import seed_fictional_demo_data
 from app.rag.benchmark import load_benchmark_cases, run_retrieval_benchmark
@@ -162,6 +163,14 @@ def main(argv: list[str] | None = None) -> int:
     pkg_verify_parser.add_argument("--zip-path", required=True)
     pkg_verify_parser.add_argument("--expected-sha256", required=True)
     pkg_verify_parser.add_argument("--public-key-b64", required=True)
+
+    pkg_import_parser = subparsers.add_parser(
+        "import-signed-package",
+        help="Verify and import an Ed25519-signed ZIP package into local offline storage",
+    )
+    pkg_import_parser.add_argument("--zip-path", required=True)
+    pkg_import_parser.add_argument("--expected-sha256", required=True)
+    pkg_import_parser.add_argument("--public-key-b64", required=True)
 
     args = parser.parse_args(argv)
     if args.command == "seed-admin":
@@ -344,6 +353,31 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         return 0 if ver.valid else 1
+    if args.command == "import-signed-package":
+        session = get_session_factory()()
+        try:
+            settings = get_settings()
+            imp = asyncio.run(
+                import_signed_package_offline(
+                    session,
+                    bundle_bytes=Path(args.zip_path).read_bytes(),
+                    expected_bundle_sha256=args.expected_sha256,
+                    expected_public_key_b64=args.public_key_b64,
+                    storage=get_object_storage(),
+                    embedder=get_embedding_provider(settings),
+                    vector_store=get_vector_store(settings),
+                    actor_id=None,
+                    request_id="cli-offline-import",
+                )
+            )
+            print(
+                f"Offline package imported: id={imp.package_id} "
+                f"imported_docs={imp.imported_documents} skipped={imp.skipped_documents} "
+                f"imported_chunks={imp.imported_chunks}"
+            )
+            return 0
+        finally:
+            session.close()
     return 1
 
 

@@ -27,8 +27,10 @@ frontend/.vite/
 
 # Local Data & Storage
 data/local_storage/
+data/offline/
 data/raw/
 data/uploads/
+desktop/src-tauri/target/
 *.sqlite
 *.db
 *.sqlite3

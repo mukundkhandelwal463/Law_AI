@@ -76,14 +76,30 @@ def check_redis_health(settings: Settings) -> AdapterHealth:
 async def collect_readiness_checks(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> dict[str, AdapterHealth]:
-    """Probe database, Redis, Qdrant, and object storage."""
+    """Probe database, Redis, Qdrant, and object storage (local adapters in offline mode)."""
     db_health = check_database_health()
+    storage_health = _build_storage_adapter(settings).health_check()
+    if settings.APP_MODE == "offline":
+        return {
+            "database": db_health,
+            "redis": AdapterHealth(
+                status="ok",
+                backend="local-in-process",
+                detail="Offline mode runs without Redis",
+            ),
+            "qdrant": AdapterHealth(
+                status="ok",
+                backend="local-persistent-json",
+                detail="Offline mode uses persistent local vector index",
+            ),
+            "storage": storage_health,
+        }
+
     redis_health = check_redis_health(settings)
     qdrant_health = await QdrantHealthAdapter(
         base_url=settings.QDRANT_URL,
         api_key=settings.QDRANT_API_KEY,
     ).health_check()
-    storage_health = _build_storage_adapter(settings).health_check()
 
     return {
         "database": db_health,
@@ -212,7 +228,7 @@ def get_system_status(
     return SystemStatusResponse(
         app=settings.APP_NAME,
         version=settings.APP_VERSION,
-        edition="online",
+        edition=settings.APP_MODE,
         offline_ready_architecture=True,
         llm_mode=f"self-hosted ({settings.LLM_PROVIDER})",
         corpus_counts=CorpusCounts(
@@ -318,6 +334,15 @@ def get_system_status(
                 phase=12,
                 status="active",
                 summary="Scheduled approved-source polling and Ed25519 signed update packages.",
+            ),
+            ModuleStatusItem(
+                key="offline_windows",
+                name="Offline Windows 11 Local Mode & Tauri Scaffold",
+                phase=13,
+                status="active",
+                summary=(
+                    "SQLite + persistent vector store, signed pack import & Windows 11 scripts."
+                ),
             ),
         ],
         disclosures=[

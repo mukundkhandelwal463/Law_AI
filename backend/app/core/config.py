@@ -19,6 +19,8 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "BharatLaw AI"
     APP_ENV: Literal["development", "test", "staging", "production"] = "development"
+    APP_MODE: Literal["online", "offline"] = "online"
+    OFFLINE_DATA_DIR: str = "./data/offline"
     APP_VERSION: str = "0.1.0"
     API_V1_PREFIX: str = "/api/v1"
     LOG_LEVEL: str = "INFO"
