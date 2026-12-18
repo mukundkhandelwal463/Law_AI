@@ -19,6 +19,7 @@ celery_app.conf.update(
     timezone="Asia/Kolkata",
     enable_utc=True,
     task_track_started=True,
+    imports=("app.reports.service",),
 )
 
 

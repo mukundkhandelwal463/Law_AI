@@ -302,8 +302,15 @@ def get_system_status(
                 key="pdf_reports",
                 name="Professional Legal PDF Reports",
                 phase=10,
-                status="planned",
+                status="active",
                 summary="7 structured ReportLab templates with Hindi font & clickable refs.",
+            ),
+            ModuleStatusItem(
+                key="security_launch",
+                name="Security Hardening, Backups & DPDP",
+                phase=11,
+                status="planned",
+                summary="CSP headers, rate limits, encrypted backup runbook & OWASP checks.",
             ),
         ],
         disclosures=[

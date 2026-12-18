@@ -957,6 +957,31 @@ export const CaseExposureReportSchema = z.object({
   created_at: z.string(),
 });
 
+export const ReportTypeSchema = z.enum([
+  "complete_case_analysis",
+  "similar_judgment_research",
+  "risk_and_penalty",
+  "legal_strategy",
+  "evidence_gap",
+  "advocate_preparation",
+  "complete_litigation_intelligence",
+]);
+
+export const CaseReportSchema = z.object({
+  id: z.string(),
+  case_id: z.string(),
+  report_type: z.string(),
+  title: z.string(),
+  language: z.string(),
+  status: z.string(),
+  sha256: z.string().nullable(),
+  file_size_bytes: z.number().nullable(),
+  page_count: z.number().nullable(),
+  error_message: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
 export const ErrorEnvelopeSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -1040,6 +1065,8 @@ export type SimilarCasesReportResponse = z.infer<typeof SimilarCasesReportSchema
 export type StrategyOption = z.infer<typeof StrategyOptionSchema>;
 export type CaseStrategyReportResponse = z.infer<typeof CaseStrategyReportSchema>;
 export type CaseExposureReportResponse = z.infer<typeof CaseExposureReportSchema>;
+export type ReportType = z.infer<typeof ReportTypeSchema>;
+export type CaseReportItem = z.infer<typeof CaseReportSchema>;
 
 let inMemoryCsrfToken: string | null = null;
 
@@ -1979,4 +2006,22 @@ export function fetchCaseRiskAnalysis(
     method: "POST",
     body: payload,
   });
+}
+
+export function generateCaseReport(
+  caseId: string,
+  payload: { report_type: ReportType; language?: string }
+): Promise<CaseReportItem> {
+  return requestJson(`/cases/${caseId}/reports`, CaseReportSchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function fetchCaseReports(caseId: string): Promise<CaseReportItem[]> {
+  return requestJson(`/cases/${caseId}/reports`, z.array(CaseReportSchema));
+}
+
+export function getCaseReportDownloadUrl(caseId: string, reportId: string): string {
+  return `${API_BASE}/cases/${caseId}/reports/${reportId}/download`;
 }

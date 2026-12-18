@@ -1233,4 +1233,142 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       expect(screen.getByText("Adverse Custody Ruling")).toBeInTheDocument();
     });
   });
+
+  it("Phase 10 case workspace generates a PDF report template and shows download link", async () => {
+    window.history.pushState({}, "", "/cases/55555555-5555-5555-5555-555555555555");
+    let hasGenerated = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: {
+                id: "11111111-1111-1111-1111-111111111111",
+                email: "advocate@example.com",
+                full_name: "Advocate Priya",
+                role: "user",
+                status: "active",
+                mfa_enabled: false,
+                email_verified_at: "2026-12-18T10:00:00Z",
+                created_at: "2026-12-18T09:00:00Z",
+              },
+              csrf_token: "csrf-456",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/cases/55555555-5555-5555-5555-555555555555")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              case: {
+                id: "55555555-5555-5555-5555-555555555555",
+                owner_id: "11111111-1111-1111-1111-111111111111",
+                title: "Bail Matter Report Check",
+                category: "criminal",
+                user_role: "accused",
+                court_name: "Bombay High Court",
+                state: "Maharashtra",
+                case_number: "BA 102/2026",
+                current_stage: "Bail",
+                incident_date: "2024-08-15",
+                filing_date: null,
+                summary: "Summary",
+                relief_sought: "Bail",
+                status: "active",
+                created_at: "2026-12-18T10:00:00Z",
+                updated_at: "2026-12-18T10:00:00Z",
+              },
+              parties: [],
+              documents: [],
+              facts: [],
+              issues: [],
+              events: [],
+              evidence: [],
+              latest_analysis: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (
+        url.endsWith("/cases/55555555-5555-5555-5555-555555555555/reports") &&
+        init?.method === "POST"
+      ) {
+        hasGenerated = true;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: "77777777-7777-7777-7777-777777777777",
+              case_id: "55555555-5555-5555-5555-555555555555",
+              report_type: "risk_and_penalty",
+              title: "Risk & Penalty Assessment — Bail Matter Report Check",
+              language: "hi",
+              status: "completed",
+              sha256: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+              file_size_bytes: 4210,
+              page_count: 3,
+              error_message: null,
+              created_at: "2026-12-18T14:00:00Z",
+              updated_at: "2026-12-18T14:00:00Z",
+            }),
+            { status: 201, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/cases/55555555-5555-5555-5555-555555555555/reports")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              hasGenerated
+                ? [
+                    {
+                      id: "77777777-7777-7777-7777-777777777777",
+                      case_id: "55555555-5555-5555-5555-555555555555",
+                      report_type: "risk_and_penalty",
+                      title: "Risk & Penalty Assessment — Bail Matter Report Check",
+                      language: "hi",
+                      status: "completed",
+                      sha256: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+                      file_size_bytes: 4210,
+                      page_count: 3,
+                      error_message: null,
+                      created_at: "2026-12-18T14:00:00Z",
+                      updated_at: "2026-12-18T14:00:00Z",
+                    },
+                  ]
+                : []
+            ),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Generate PDF Report/i })).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Report Template/i), {
+      target: { value: "risk_and_penalty" },
+    });
+    fireEvent.change(screen.getByLabelText(/Document Language/i), {
+      target: { value: "hi" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Generate PDF Report/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Risk & Penalty Assessment — Bail Matter Report Check/i)).toBeInTheDocument();
+      const downloadLink = screen.getByRole("link", { name: /Download PDF/i });
+      expect(downloadLink).toHaveAttribute(
+        "href",
+        expect.stringContaining("/cases/55555555-5555-5555-5555-555555555555/reports/77777777-7777-7777-7777-777777777777/download")
+      );
+    });
+  });
 });

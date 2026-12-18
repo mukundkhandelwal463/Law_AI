@@ -35,6 +35,7 @@ module = [
     "pypdfium2.*",
     "docx.*",
     "pytesseract.*",
+    "reportlab.*",
 ]
 ignore_missing_imports = true
 

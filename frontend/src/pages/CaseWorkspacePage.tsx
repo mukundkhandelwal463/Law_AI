@@ -7,6 +7,7 @@ import {
   Compass,
   Cpu,
   Download,
+  FileText,
   FileUp,
   Gavel,
   Scale,
@@ -18,10 +19,14 @@ import {
   CaseExposureReportResponse,
   CaseStrategyReportResponse,
   fetchCaseDetail,
+  fetchCaseReports,
   fetchCaseRiskAnalysis,
   fetchCaseSimilarCases,
   fetchCaseStrategy,
+  generateCaseReport,
+  getCaseReportDownloadUrl,
   getPrivateCaseDocumentOriginalUrl,
+  ReportType,
   runPrivateCaseAnalysis,
   SimilarCasesReportResponse,
   updatePrivateCaseEvent,
@@ -29,6 +34,44 @@ import {
   uploadPrivateCaseDocument,
 } from "../lib/api";
 import { useAuth } from "../lib/useAuth";
+
+const REPORT_TEMPLATES: { value: ReportType; label: string; desc: string }[] = [
+  {
+    value: "complete_litigation_intelligence",
+    label: "Complete Litigation Intelligence",
+    desc: "All reports combined (cover, TOC, facts, precedents, strategies, exposure, evidence)",
+  },
+  {
+    value: "complete_case_analysis",
+    label: "Complete Case Analysis",
+    desc: "Parties, allegations vs established facts, issues & chronology",
+  },
+  {
+    value: "similar_judgment_research",
+    label: "Similar Judgment Research",
+    desc: "Balanced favourable, unfavourable/adverse & mixed judicial precedents",
+  },
+  {
+    value: "risk_and_penalty",
+    label: "Risk & Penalty Assessment",
+    desc: "Three statutory exposure scenarios, applicable regime & civil sums",
+  },
+  {
+    value: "legal_strategy",
+    label: "Legal Strategy & Counterarguments",
+    desc: "Five lawful strategy pillars, opposing arguments & qualitative strength",
+  },
+  {
+    value: "evidence_gap",
+    label: "Evidence Gap Report",
+    desc: "Documentary inventory, contradictions & missing-evidence checklist",
+  },
+  {
+    value: "advocate_preparation",
+    label: "Advocate Preparation Brief",
+    desc: "Structured courtroom summary, open questions & verification reminders",
+  },
+];
 
 export function CaseWorkspacePage() {
   const { caseId = "" } = useParams();
@@ -49,10 +92,20 @@ export function CaseWorkspacePage() {
   const [civilPrincipal, setCivilPrincipal] = useState("");
   const [civilRate, setCivilRate] = useState("9");
   const [civilYears, setCivilYears] = useState("2");
+  const [reportType, setReportType] = useState<ReportType>("complete_litigation_intelligence");
+  const [reportLanguage, setReportLanguage] = useState("en");
+  const [isGeneratingReport, setIsGeneratingReport] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ["privateCaseDetail", caseId],
     queryFn: () => fetchCaseDetail(caseId),
+    enabled: Boolean(user && caseId),
+    retry: false,
+  });
+
+  const reportsQuery = useQuery({
+    queryKey: ["privateCaseReports", caseId],
+    queryFn: () => fetchCaseReports(caseId),
     enabled: Boolean(user && caseId),
     retry: false,
   });
@@ -180,6 +233,29 @@ export function CaseWorkspacePage() {
       setExposureReport(res);
     } catch (err) {
       setErrorMsg(err instanceof ApiClientError ? err.message : "Risk analysis failed.");
+    }
+  }
+
+  async function handleGenerateReport(e: FormEvent) {
+    e.preventDefault();
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setIsGeneratingReport(true);
+    try {
+      const created = await generateCaseReport(caseId, {
+        report_type: reportType,
+        language: reportLanguage,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["privateCaseReports", caseId] });
+      setStatusMsg(
+        created.status === "completed"
+          ? `PDF report ready (${created.page_count ?? 1} pages).`
+          : `PDF report ${created.status} in background queue.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof ApiClientError ? err.message : "Report generation failed.");
+    } finally {
+      setIsGeneratingReport(false);
     }
   }
 
@@ -662,6 +738,108 @@ export function CaseWorkspacePage() {
                     </p>
                   )}
               </div>
+            )}
+          </section>
+
+          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 font-serif text-lg font-semibold text-navy-900">
+                  <FileText className="h-5 w-5 text-gold-600" aria-hidden="true" />
+                  Professional PDF Reports (7 Templates)
+                </h2>
+                <p className="mt-1 text-xs text-slate-600">
+                  Owner-isolated ReportLab PDFs with cover page, Table of Contents, page numbers,
+                  Unicode Devanagari Hindi support, and explicit AI vs primary extract separation.
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleGenerateReport(e)}
+              className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-4"
+            >
+              <div className="sm:col-span-2">
+                <label htmlFor="report-template" className="block text-xs font-medium text-slate-700">
+                  Report Template
+                </label>
+                <select
+                  id="report-template"
+                  value={reportType}
+                  onChange={(e) => setReportType(e.target.value as ReportType)}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  {REPORT_TEMPLATES.map((tpl) => (
+                    <option key={tpl.value} value={tpl.value}>
+                      {tpl.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-slate-600">
+                  {REPORT_TEMPLATES.find((tpl) => tpl.value === reportType)?.desc}
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="report-language" className="block text-xs font-medium text-slate-700">
+                  Document Language
+                </label>
+                <select
+                  id="report-language"
+                  value={reportLanguage}
+                  onChange={(e) => setReportLanguage(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="en">English (en)</option>
+                  <option value="hi">Hindi / Devanagari (hi)</option>
+                </select>
+              </div>
+
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  disabled={isGeneratingReport}
+                  className="w-full rounded-lg bg-navy-900 px-4 py-2 text-xs font-semibold text-white hover:bg-navy-800 disabled:opacity-60"
+                >
+                  {isGeneratingReport ? "Generating PDF..." : "Generate PDF Report"}
+                </button>
+              </div>
+            </form>
+
+            {reportsQuery.data && reportsQuery.data.length > 0 ? (
+              <ul className="space-y-2">
+                {reportsQuery.data.map((rep) => (
+                  <li
+                    key={rep.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs"
+                  >
+                    <div>
+                      <p className="font-semibold text-navy-900">{rep.title}</p>
+                      <p className="text-slate-600">
+                        Template: <span className="font-mono">{rep.report_type}</span> · Lang:{" "}
+                        {rep.language} · Status:{" "}
+                        <span className="font-semibold uppercase text-navy-900">{rep.status}</span>
+                        {rep.page_count ? ` · ${rep.page_count} pages` : ""}
+                        {rep.sha256 ? ` · SHA-256 ${rep.sha256.slice(0, 10)}…` : ""}
+                      </p>
+                    </div>
+                    {rep.status === "completed" && (
+                      <a
+                        href={getCaseReportDownloadUrl(caseId, rep.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-navy-800 bg-white px-3 py-1.5 font-semibold text-navy-900 hover:bg-navy-50"
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        Download PDF
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-slate-500">
+                No PDF reports generated yet for this workspace. Choose any of the 7 templates above
+                to generate a verified report.
+              </p>
             )}
           </section>
         </>
