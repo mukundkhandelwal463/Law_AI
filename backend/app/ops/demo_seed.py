@@ -250,7 +250,7 @@ def seed_fictional_demo_data(
         )
 
     # 3. Demo verified advocate user + sample private workspace
-    demo_email = "demo.advocate@bharatlaw.local"
+    demo_email = "demo@bharatlaw.dev"
     user = db.execute(select(User).where(User.email == demo_email)).scalar_one_or_none()
     now = datetime.now(UTC)
     if user is None:

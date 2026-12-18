@@ -55,9 +55,9 @@ try {
     & $venvPython -m alembic upgrade head
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    Write-Host "Seeding local offline administrator (offline.admin@bharatlaw.local)..."
+    Write-Host "Seeding local offline administrator (admin@bharatlaw.dev)..."
     & $venvPython -m app.cli seed-admin `
-        --email "offline.admin@bharatlaw.local" `
+        --email "admin@bharatlaw.dev" `
         --full-name "Local Offline Administrator" `
         --password "OfflineAdminPass123!" `
         --role "admin"

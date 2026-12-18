@@ -194,7 +194,7 @@ cd desktop && tauri build`}
 
         {!user || !isAdminPanelUser ? (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-            Sign in as a local administrator (<code>offline.admin@bharatlaw.local</code>) or
+            Sign in as a local administrator (<code>admin@bharatlaw.dev</code>) or
             reviewer to import signed offline knowledge packages.
           </div>
         ) : (

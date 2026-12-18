@@ -17,8 +17,8 @@ Requirements: **Python 3.12+** and **Node.js 20+** (no Docker, PostgreSQL, Redis
 Open **http://127.0.0.1:5173/offline** in your browser to inspect local runtime health, Ollama status, and signed knowledge package imports.
 
 Default local evaluation accounts created by `setup-windows-offline.ps1` (change passwords before real use):
-- **Local Admin**: `offline.admin@bharatlaw.local` / `OfflineAdminPass123!`
-- **Fictional Demo Advocate**: `demo.advocate@bharatlaw.local` / `DemoOnlyPass123!`
+- **Local Admin**: `admin@bharatlaw.dev` / `OfflineAdminPass123!`
+- **Fictional Demo Advocate**: `demo@bharatlaw.dev` / `DemoOnlyPass123!`
 
 ## 2. Optional Local Open-Weight LLM (Ollama)
 
@@ -35,7 +35,7 @@ BharatLaw AI automatically checks `http://127.0.0.1:11434/api/tags` and surfaces
 
 Download a signed `.zip` package plus its `bundle_sha256` and `public_key_b64` from the Online Admin Console (`/admin/updates`), then import offline without internet:
 
-- **Via UI**: open `/offline` while signed in as `offline.admin@bharatlaw.local` and upload the `.zip`.
+- **Via UI**: open `/offline` while signed in as `admin@bharatlaw.dev` and upload the `.zip`.
 - **Via CLI**:
   ```powershell
   Set-Location backend
