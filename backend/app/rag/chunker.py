@@ -8,7 +8,9 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.ingestion.models import Document
+from app.books.models import AcademicPublication, BookEdition
+from app.books.service import has_valid_academic_licence, has_valid_edition_licence
+from app.ingestion.models import AuthorityLevel, Document
 from app.judgments.models import Court, Judgment, JudgmentParagraph
 from app.legal.models import Act, Provision, ProvisionKind
 
@@ -96,8 +98,88 @@ def build_chunks_for_document(db: Session, document: Document) -> list[DraftChun
         court = db.execute(select(Court).where(Court.id == judgment.court_id)).scalar_one_or_none()
         return _chunk_structured_judgment(document, judgment, court)
 
-    # 3. Generic page/paragraph-aware fallback for raw approved texts/books
+    # 3. Structured Licensed Book Edition linked to this Document
+    edition = (
+        db.execute(
+            select(BookEdition)
+            .options(
+                joinedload(BookEdition.book),
+                joinedload(BookEdition.licences),
+                joinedload(BookEdition.chapters),
+            )
+            .where(BookEdition.document_id == document.id)
+        )
+        .unique()
+        .scalar_one_or_none()
+    )
+    if edition is not None:
+        return _chunk_structured_book_edition(document, edition)
+
+    # 4. Licensed Academic Publication linked to this Document
+    acad = db.execute(
+        select(AcademicPublication).where(AcademicPublication.document_id == document.id)
+    ).scalar_one_or_none()
+    if acad is not None:
+        return _chunk_academic_publication(document, acad)
+
+    # 5. Generic page/paragraph-aware fallback for raw approved texts/books
     return _chunk_generic_document(document)
+
+
+def _chunk_structured_book_edition(document: Document, edition: BookEdition) -> list[DraftChunk]:
+    """Chunk approved book chapters strictly as secondary authority with page metadata."""
+    if not has_valid_edition_licence(edition):
+        return []
+    ordered_chapters = sorted(edition.chapters, key=lambda c: c.chapter_number)
+    if not ordered_chapters:
+        return []
+
+    book = edition.book
+    chunks: list[DraftChunk] = []
+    ordinal = 0
+    for ch in ordered_chapters:
+        heading_path = (
+            f"{book.title} ({edition.edition_label}, {edition.publication_year}) > "
+            f"Ch. {ch.chapter_number}: {ch.chapter_title}"
+        )
+        heading_line = f"Chapter {ch.chapter_number}: {ch.chapter_title}"
+        if ch.section_heading:
+            heading_line = f"{heading_line} — {ch.section_heading}"
+        for piece in _split_long_provision(heading_line, ch.text, max_tokens=600):
+            ordinal += 1
+            chunks.append(
+                DraftChunk(
+                    ordinal=ordinal,
+                    source_type=document.doc_type,
+                    authority_level=AuthorityLevel.SECONDARY.value,
+                    heading_path=heading_path[:500],
+                    text=piece,
+                    token_count=estimate_tokens(piece),
+                    page_from=ch.page_from,
+                    page_to=ch.page_to,
+                )
+            )
+    return chunks
+
+
+def _chunk_academic_publication(document: Document, pub: AcademicPublication) -> list[DraftChunk]:
+    """Chunk licensed academic papers strictly as secondary authority."""
+    if not has_valid_academic_licence(pub):
+        return []
+    base = _chunk_generic_document(document)
+    return [
+        DraftChunk(
+            ordinal=c.ordinal,
+            source_type=document.doc_type,
+            authority_level=AuthorityLevel.SECONDARY.value,
+            heading_path=f"{pub.title} ({pub.journal_or_venue}, {pub.publication_year})"[:500],
+            text=c.text,
+            token_count=c.token_count,
+            page_from=c.page_from,
+            page_to=c.page_to,
+        )
+        for c in base
+    ]
 
 
 def _chunk_structured_act(db: Session, document: Document, act: Act) -> list[DraftChunk]:

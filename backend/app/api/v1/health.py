@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.books.models import Book, BookStatus
 from app.core.adapters import (
     AdapterHealth,
     LocalFilesystemObjectStorage,
@@ -195,6 +196,16 @@ def get_system_status(
         )
         if structured_judgments > 0:
             counts[DocumentType.JUDGMENT.value] = structured_judgments
+
+        published_books = int(
+            db.execute(
+                select(func.count())
+                .select_from(Book)
+                .where(Book.status.in_(("approved", BookStatus.PUBLISHED.value)))
+            ).scalar_one()
+        )
+        if published_books > counts[DocumentType.BOOK.value]:
+            counts[DocumentType.BOOK.value] = published_books
     except SQLAlchemyError:
         pass
 
@@ -268,7 +279,7 @@ def get_system_status(
                 key="books",
                 name="Licensed Books & Academic Library",
                 phase=7,
-                status="planned",
+                status="active",
                 summary="Permission-gated secondary commentaries ranked below primary law.",
             ),
             ModuleStatusItem(

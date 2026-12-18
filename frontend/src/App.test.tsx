@@ -868,4 +868,111 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       expect(screen.getByText(/Constitution of India \(Official Text\)/i)).toBeInTheDocument();
     });
   });
+
+  it("renders secondary authority notice, published chapters, and metadata-only book status on /books", async () => {
+    window.history.pushState({}, "", "/books");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ code: "unauthenticated", message: "Auth required", request_id: "1" }),
+            { status: 401, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.includes("/books")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              items: [
+                {
+                  id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                  title: "Fictional Constitutional Commentary",
+                  authors: ["Prof. Fictional"],
+                  publisher: "Academic Press",
+                  isbn: "978-81-0000-001-1",
+                  subject_category: "constitutional_law",
+                  language: "en",
+                  source_type: "book",
+                  authority_level: "secondary",
+                  description: null,
+                  status: "published",
+                  editions: [
+                    {
+                      id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                      book_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                      document_id: "cccccccc-cccc-cccc-cccc-cccccccccccc",
+                      edition_label: "4th Edition",
+                      publication_year: 2024,
+                      publication_date: null,
+                      last_verified_date: "2026-12-18",
+                      isbn: "978-81-0000-001-1",
+                      is_current_edition: true,
+                      ingest_status: "published",
+                      licences: [
+                        {
+                          id: "dddddddd-dddd-dddd-dddd-dddddddddddd",
+                          edition_id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                          licence_type: "open_access_cc",
+                          holder_name: "CC BY 4.0",
+                          permission_document_key: null,
+                          permission_note: null,
+                          redistributable: true,
+                          approved_for_ingestion: true,
+                          verified_at: "2026-12-18T10:00:00Z",
+                          valid_until: null,
+                        },
+                      ],
+                      chapters_count: 1,
+                    },
+                  ],
+                  created_at: "2026-12-18T10:00:00Z",
+                  updated_at: "2026-12-18T10:00:00Z",
+                },
+                {
+                  id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+                  title: "Restricted Copyrighted Commentary",
+                  authors: ["Restricted Author"],
+                  publisher: "Commercial Press",
+                  isbn: null,
+                  subject_category: "criminal_law",
+                  language: "en",
+                  source_type: "commentary",
+                  authority_level: "secondary",
+                  description: null,
+                  status: "metadata_only",
+                  editions: [],
+                  created_at: "2026-12-18T10:00:00Z",
+                  updated_at: "2026-12-18T10:00:00Z",
+                },
+              ],
+              total: 2,
+              page: 1,
+              page_size: 20,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.includes("/academic-publications")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ items: [], total: 0, page: 1, page_size: 20 }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Secondary Legal Authority Notice/i)).toBeInTheDocument();
+      expect(screen.getByText("Fictional Constitutional Commentary")).toBeInTheDocument();
+      expect(screen.getByText("Restricted Copyrighted Commentary")).toBeInTheDocument();
+      expect(screen.getByText(/Metadata Only \(Licence Required\)/i)).toBeInTheDocument();
+    });
+  });
 });

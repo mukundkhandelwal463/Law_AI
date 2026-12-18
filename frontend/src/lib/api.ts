@@ -664,6 +664,108 @@ export const ChatSessionDetailSchema = z.object({
   messages: z.array(ChatMessageSchema),
 });
 
+export const BookLicenceSchema = z.object({
+  id: z.string(),
+  edition_id: z.string(),
+  licence_type: z.string(),
+  holder_name: z.string(),
+  permission_document_key: z.string().nullable(),
+  permission_note: z.string().nullable(),
+  redistributable: z.boolean(),
+  approved_for_ingestion: z.boolean(),
+  verified_at: z.string().nullable(),
+  valid_until: z.string().nullable(),
+});
+
+export const BookChapterSchema = z.object({
+  id: z.string(),
+  edition_id: z.string(),
+  chapter_number: z.number(),
+  chapter_title: z.string(),
+  section_heading: z.string().nullable(),
+  page_from: z.number().nullable(),
+  page_to: z.number().nullable(),
+  text: z.string(),
+});
+
+export const BookEditionSummarySchema = z.object({
+  id: z.string(),
+  book_id: z.string(),
+  document_id: z.string().nullable(),
+  edition_label: z.string(),
+  publication_year: z.number(),
+  publication_date: z.string().nullable(),
+  last_verified_date: z.string().nullable(),
+  isbn: z.string().nullable(),
+  is_current_edition: z.boolean(),
+  ingest_status: z.string(),
+  licences: z.array(BookLicenceSchema),
+  chapters_count: z.number(),
+});
+
+export const BookSummarySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  authors: z.array(z.string()),
+  publisher: z.string().nullable(),
+  isbn: z.string().nullable(),
+  subject_category: z.string(),
+  language: z.string(),
+  source_type: z.string(),
+  authority_level: z.string(),
+  description: z.string().nullable(),
+  status: z.string(),
+  editions: z.array(BookEditionSummarySchema),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export const PaginatedBooksSchema = z.object({
+  items: z.array(BookSummarySchema),
+  total: z.number(),
+  page: z.number(),
+  page_size: z.number(),
+});
+
+export const BookDetailSchema = z.object({
+  book: BookSummarySchema,
+  published_chapters: z.array(BookChapterSchema),
+});
+
+export const CreateBookResponseSchema = z.object({
+  book: BookSummarySchema,
+  edition: BookEditionSummarySchema,
+});
+
+export const BookPublishResponseSchema = z.object({
+  edition: BookEditionSummarySchema,
+  chunks_indexed: z.number(),
+});
+
+export const AcademicPublicationSchema = z.object({
+  id: z.string(),
+  document_id: z.string().nullable(),
+  title: z.string(),
+  authors: z.array(z.string()),
+  journal_or_venue: z.string(),
+  publication_year: z.number(),
+  doi_or_identifier: z.string().nullable(),
+  subject_category: z.string(),
+  licence_type: z.string(),
+  permission_document_key: z.string().nullable(),
+  approved_for_ingestion: z.boolean(),
+  authority_level: z.string(),
+  status: z.string(),
+  created_at: z.string(),
+});
+
+export const PaginatedAcademicSchema = z.object({
+  items: z.array(AcademicPublicationSchema),
+  total: z.number(),
+  page: z.number(),
+  page_size: z.number(),
+});
+
 export const ErrorEnvelopeSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -724,6 +826,15 @@ export type ChatSessionSummary = z.infer<typeof ChatSessionSummarySchema>;
 export type PaginatedChatSessionsResponse = z.infer<typeof PaginatedChatSessionsSchema>;
 export type ChatMessageItem = z.infer<typeof ChatMessageSchema>;
 export type ChatSessionDetailResponse = z.infer<typeof ChatSessionDetailSchema>;
+export type BookLicence = z.infer<typeof BookLicenceSchema>;
+export type BookChapter = z.infer<typeof BookChapterSchema>;
+export type BookEditionSummary = z.infer<typeof BookEditionSummarySchema>;
+export type BookSummary = z.infer<typeof BookSummarySchema>;
+export type PaginatedBooksResponse = z.infer<typeof PaginatedBooksSchema>;
+export type BookDetailResponse = z.infer<typeof BookDetailSchema>;
+export type BookPublishResponse = z.infer<typeof BookPublishResponseSchema>;
+export type AcademicPublicationItem = z.infer<typeof AcademicPublicationSchema>;
+export type PaginatedAcademicResponse = z.infer<typeof PaginatedAcademicSchema>;
 
 let inMemoryCsrfToken: string | null = null;
 
@@ -1463,4 +1574,97 @@ export function fetchChatSessions(page = 1, pageSize = 25): Promise<PaginatedCha
 
 export function fetchChatSessionDetail(sessionId: string): Promise<ChatSessionDetailResponse> {
   return requestJson(`/chat/sessions/${sessionId}`, ChatSessionDetailSchema);
+}
+
+export function fetchBooksCatalog(params: {
+  subject_category?: string;
+  query?: string;
+  year?: number;
+  page?: number;
+  page_size?: number;
+} = {}): Promise<PaginatedBooksResponse> {
+  const qs = new URLSearchParams();
+  if (params.subject_category) qs.set("subject_category", params.subject_category);
+  if (params.query) qs.set("query", params.query);
+  if (params.year !== undefined) qs.set("year", String(params.year));
+  if (params.page !== undefined) qs.set("page", String(params.page));
+  if (params.page_size !== undefined) qs.set("page_size", String(params.page_size));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return requestJson(`/books${suffix}`, PaginatedBooksSchema);
+}
+
+export function fetchBookDetail(bookId: string): Promise<BookDetailResponse> {
+  return requestJson(`/books/${bookId}`, BookDetailSchema);
+}
+
+export function searchBooksLibrary(payload: {
+  query: string;
+  source_type?: string;
+  top_k?: number;
+}): Promise<LegalSearchResponse> {
+  return requestJson("/books/search", LegalSearchResponseSchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function fetchAcademicPublications(
+  subjectCategory?: string
+): Promise<PaginatedAcademicResponse> {
+  const qs = subjectCategory ? `?subject_category=${encodeURIComponent(subjectCategory)}` : "";
+  return requestJson(`/academic-publications${qs}`, PaginatedAcademicSchema);
+}
+
+export function adminCreateBook(payload: {
+  title: string;
+  authors: string[];
+  publisher?: string;
+  isbn?: string;
+  subject_category: string;
+  language?: string;
+  source_type?: string;
+  description?: string;
+  edition_label: string;
+  publication_year: number;
+  is_current_edition?: boolean;
+}) {
+  return requestJson("/admin/books", CreateBookResponseSchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function adminUploadEditionLicence(
+  editionId: string,
+  formData: FormData
+): Promise<BookLicence> {
+  return requestJson(`/admin/books/editions/${editionId}/licence`, BookLicenceSchema, {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function adminIngestEditionContent(
+  editionId: string,
+  formData: FormData
+): Promise<BookPublishResponse> {
+  return requestJson(`/admin/books/editions/${editionId}/ingest`, BookPublishResponseSchema, {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function adminPublishEdition(editionId: string): Promise<BookPublishResponse> {
+  return requestJson(`/admin/books/editions/${editionId}/publish`, BookPublishResponseSchema, {
+    method: "POST",
+  });
+}
+
+export function adminCreateAcademicPublication(
+  formData: FormData
+): Promise<AcademicPublicationItem> {
+  return requestJson("/admin/academic-publications", AcademicPublicationSchema, {
+    method: "POST",
+    body: formData,
+  });
 }

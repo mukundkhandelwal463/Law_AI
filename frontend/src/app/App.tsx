@@ -4,12 +4,14 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Layout } from "../components/Layout";
 import { AuthProvider } from "../lib/authContext";
 import { createQueryClient } from "../lib/queryClient";
+import { AdminBooksPage } from "../pages/AdminBooksPage";
 import { AdminIngestionPage } from "../pages/AdminIngestionPage";
 import { AdminJudgmentsPage } from "../pages/AdminJudgmentsPage";
 import { AdminLegislationPage } from "../pages/AdminLegislationPage";
 import { AdminPage } from "../pages/AdminPage";
 import { AdminReviewDetailPage } from "../pages/AdminReviewDetailPage";
 import { AssistantPage } from "../pages/AssistantPage";
+import { BooksLibraryPage } from "../pages/BooksLibraryPage";
 import { ConstitutionPage } from "../pages/ConstitutionPage";
 import { DashboardPage } from "../pages/DashboardPage";
 import { ForgotPasswordPage } from "../pages/ForgotPasswordPage";
@@ -49,6 +51,7 @@ export function App({ queryClient }: AppProps) {
               <Route path="/legislation/:actId" element={<LegislationPage />} />
               <Route path="/judgments" element={<JudgmentSearchPage />} />
               <Route path="/judgments/:judgmentId" element={<JudgmentDetailPage />} />
+              <Route path="/books" element={<BooksLibraryPage />} />
               <Route path="/library" element={<LegalDocumentsPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />
@@ -62,6 +65,7 @@ export function App({ queryClient }: AppProps) {
               <Route path="/admin/ingestion" element={<AdminIngestionPage />} />
               <Route path="/admin/legislation" element={<AdminLegislationPage />} />
               <Route path="/admin/judgments" element={<AdminJudgmentsPage />} />
+              <Route path="/admin/books" element={<AdminBooksPage />} />
               <Route path="/admin/review/:documentId" element={<AdminReviewDetailPage />} />
             </Routes>
           </Layout>

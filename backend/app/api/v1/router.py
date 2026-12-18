@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app.api.v1.admin import router as admin_router
 from app.api.v1.assistant import assistant_router
 from app.api.v1.auth import router as auth_router
+from app.api.v1.books import books_admin_router, books_public_router
 from app.api.v1.health import router as health_router
 from app.api.v1.ingestion import admin_ingestion_router, legal_corpus_router
 from app.api.v1.judgments import judgments_admin_router, judgments_public_router
@@ -24,3 +25,5 @@ api_router.include_router(judgments_admin_router)
 api_router.include_router(retrieval_public_router)
 api_router.include_router(retrieval_admin_router)
 api_router.include_router(assistant_router)
+api_router.include_router(books_public_router)
+api_router.include_router(books_admin_router)

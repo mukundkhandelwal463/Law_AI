@@ -151,6 +151,11 @@ def test_alembic_upgrade_and_downgrade_roundtrip(tmp_path: Path) -> None:
         "chunks",
         "chat_sessions",
         "chat_messages",
+        "books",
+        "book_editions",
+        "book_licences",
+        "book_chapters",
+        "academic_publications",
     }.issubset(tables)
 
     command.downgrade(alembic_cfg, "base")
