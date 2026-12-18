@@ -6,6 +6,7 @@ from pathlib import Path
 import app.assistant.models  # noqa: F401
 import app.auth.models  # noqa: F401
 import app.books.models  # noqa: F401
+import app.case_intelligence.models  # noqa: F401
 import app.cases.models  # noqa: F401
 import app.ingestion.models  # noqa: F401
 import app.judgments.models  # noqa: F401

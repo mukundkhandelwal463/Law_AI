@@ -291,10 +291,19 @@ def get_system_status(
             ),
             ModuleStatusItem(
                 key="case_intelligence",
-                name="Similar Cases, Strategy & PDF Reports",
+                name="Similar Cases, Strategy & Deterministic Exposure",
                 phase=9,
+                status="active",
+                summary=(
+                    "Balanced favourable/adverse precedents, 5 strategies & rule-based exposure."
+                ),
+            ),
+            ModuleStatusItem(
+                key="pdf_reports",
+                name="Professional Legal PDF Reports",
+                phase=10,
                 status="planned",
-                summary="Adverse precedents, multi-option strategy, penalty rules, and PDFs.",
+                summary="7 structured ReportLab templates with Hindi font & clickable refs.",
             ),
         ],
         disclosures=[

@@ -1109,4 +1109,128 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       expect(screen.getByText(/Copy of FIR/i)).toBeInTheDocument();
     });
   });
+
+  it("renders balanced favourable and adverse similar cases and strategy on /cases/:caseId", async () => {
+    window.history.pushState({}, "", "/cases/55555555-5555-5555-5555-555555555555");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: {
+                id: "11111111-1111-1111-1111-111111111111",
+                email: "litigant@example.com",
+                full_name: "Fictional Litigant",
+                role: "user",
+                status: "active",
+                mfa_enabled: false,
+                email_verified_at: "2026-12-18T10:00:00Z",
+                created_at: "2026-12-18T09:00:00Z",
+              },
+              csrf_token: "csrf-123",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/cases/55555555-5555-5555-5555-555555555555")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              case: {
+                id: "55555555-5555-5555-5555-555555555555",
+                owner_id: "11111111-1111-1111-1111-111111111111",
+                title: "Phase 9 Workspace",
+                category: "criminal",
+                user_role: "accused",
+                court_name: "High Court",
+                state: "Maharashtra",
+                case_number: null,
+                current_stage: "Bail",
+                incident_date: "2024-08-15",
+                filing_date: null,
+                summary: "Summary",
+                relief_sought: "Bail",
+                status: "active",
+                created_at: "2026-12-18T10:00:00Z",
+                updated_at: "2026-12-18T10:00:00Z",
+              },
+              parties: [],
+              documents: [],
+              facts: [],
+              issues: [],
+              events: [],
+              evidence: [],
+              latest_analysis: null,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/similar-cases") && init?.method === "POST") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              case_id: "55555555-5555-5555-5555-555555555555",
+              favourable: [
+                {
+                  id: "s1",
+                  judgment_id: "j1",
+                  case_title: "Favourable Bail Ruling",
+                  neutral_citation: "2024 INSC 201",
+                  decision_date: "2024-09-10",
+                  disposal: "Allowed",
+                  outcome_bucket: "favourable",
+                  similarity_score: 0.72,
+                  similarities: ["Shared Section 318"],
+                  differences: [],
+                  arguments_accepted: ["Delay in notice"],
+                  arguments_rejected: [],
+                  relevant_paragraphs: [1],
+                  subsequent_treatment_summary: "No adverse subsequent treatment recorded.",
+                },
+              ],
+              unfavourable: [
+                {
+                  id: "s2",
+                  judgment_id: "j2",
+                  case_title: "Adverse Custody Ruling",
+                  neutral_citation: "2024 INSC 305",
+                  decision_date: "2024-09-15",
+                  disposal: "Dismissed",
+                  outcome_bucket: "unfavourable",
+                  similarity_score: 0.68,
+                  similarities: ["Shared Section 318"],
+                  differences: [],
+                  arguments_accepted: [],
+                  arguments_rejected: ["Custody argument rejected"],
+                  relevant_paragraphs: [2],
+                  subsequent_treatment_summary: "No adverse subsequent treatment recorded.",
+                },
+              ],
+              mixed: [],
+              disclaimer: "Similarity scores never represent probability of success.",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Discover Similar Cases/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Discover Similar Cases/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Favourable Precedents \(1\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Unfavourable \(Adverse\) Precedents \(1\)/i)).toBeInTheDocument();
+      expect(screen.getByText("Favourable Bail Ruling")).toBeInTheDocument();
+      expect(screen.getByText("Adverse Custody Ruling")).toBeInTheDocument();
+    });
+  });
 });

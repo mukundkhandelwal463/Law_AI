@@ -4,18 +4,26 @@ import {
   AlertTriangle,
   Calendar,
   CheckCircle2,
+  Compass,
   Cpu,
   Download,
   FileUp,
+  Gavel,
   Scale,
   ShieldAlert,
 } from "lucide-react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import {
   ApiClientError,
+  CaseExposureReportResponse,
+  CaseStrategyReportResponse,
   fetchCaseDetail,
+  fetchCaseRiskAnalysis,
+  fetchCaseSimilarCases,
+  fetchCaseStrategy,
   getPrivateCaseDocumentOriginalUrl,
   runPrivateCaseAnalysis,
+  SimilarCasesReportResponse,
   updatePrivateCaseEvent,
   updatePrivateCaseFact,
   uploadPrivateCaseDocument,
@@ -35,6 +43,12 @@ export function CaseWorkspacePage() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isAnalysing, setIsAnalysing] = useState(false);
+  const [similarReport, setSimilarReport] = useState<SimilarCasesReportResponse | null>(null);
+  const [strategyReport, setStrategyReport] = useState<CaseStrategyReportResponse | null>(null);
+  const [exposureReport, setExposureReport] = useState<CaseExposureReportResponse | null>(null);
+  const [civilPrincipal, setCivilPrincipal] = useState("");
+  const [civilRate, setCivilRate] = useState("9");
+  const [civilYears, setCivilYears] = useState("2");
 
   const detailQuery = useQuery({
     queryKey: ["privateCaseDetail", caseId],
@@ -131,6 +145,41 @@ export function CaseWorkspacePage() {
       await refreshCase();
     } catch (err) {
       setErrorMsg(err instanceof ApiClientError ? err.message : "Failed to confirm event date.");
+    }
+  }
+
+  async function handleSimilarCases() {
+    setErrorMsg(null);
+    try {
+      const res = await fetchCaseSimilarCases(caseId);
+      setSimilarReport(res);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiClientError ? err.message : "Similar case search failed.");
+    }
+  }
+
+  async function handleStrategy() {
+    setErrorMsg(null);
+    try {
+      const res = await fetchCaseStrategy(caseId);
+      setStrategyReport(res);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiClientError ? err.message : "Strategy generation failed.");
+    }
+  }
+
+  async function handleExposure() {
+    setErrorMsg(null);
+    try {
+      const principalNum = civilPrincipal.trim() ? Number(civilPrincipal) : undefined;
+      const res = await fetchCaseRiskAnalysis(caseId, {
+        claimed_principal_inr: principalNum,
+        annual_interest_rate_pct: Number(civilRate) || 0,
+        duration_years: Number(civilYears) || 0,
+      });
+      setExposureReport(res);
+    } catch (err) {
+      setErrorMsg(err instanceof ApiClientError ? err.message : "Risk analysis failed.");
     }
   }
 
@@ -436,6 +485,185 @@ export function CaseWorkspacePage() {
               </div>
             </section>
           </div>
+
+          <section className="space-y-6 rounded-xl border border-navy-200 bg-white p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="flex items-center gap-2 font-serif text-xl font-semibold text-navy-900">
+                  <Compass className="h-5 w-5 text-navy-800" aria-hidden="true" />
+                  Phase 9 · Balanced Precedents, Lawful Strategy &amp; Exposure
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Surfaces adverse as well as favourable cases without win percentages or LLM arithmetic.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleSimilarCases()}
+                  className="rounded-lg bg-navy-900 px-3.5 py-2 text-xs font-semibold text-gold-400 hover:bg-navy-800"
+                >
+                  Discover Similar Cases
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleStrategy()}
+                  className="rounded-lg border border-navy-900 px-3.5 py-2 text-xs font-semibold text-navy-900 hover:bg-slate-50"
+                >
+                  Generate Lawful Strategies
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExposure()}
+                  className="rounded-lg border border-gold-500 bg-gold-100/70 px-3.5 py-2 text-xs font-semibold text-navy-950 hover:bg-gold-200"
+                >
+                  Calculate Rule-Based Exposure
+                </button>
+              </div>
+            </div>
+
+            {similarReport && (
+              <div className="space-y-4">
+                <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                  {similarReport.disclaimer}
+                </p>
+                <div className="grid gap-4 lg:grid-cols-3">
+                  {[
+                    ["Favourable Precedents", similarReport.favourable, "border-emerald-200 bg-emerald-50/40"],
+                    ["Unfavourable (Adverse) Precedents", similarReport.unfavourable, "border-red-200 bg-red-50/40"],
+                    ["Mixed Precedents", similarReport.mixed, "border-slate-200 bg-slate-50"],
+                  ].map(([heading, items, styleCls]) => (
+                    <div key={String(heading)} className={`rounded-lg border p-3 ${String(styleCls)}`}>
+                      <h3 className="text-xs font-semibold uppercase text-navy-900">
+                        {String(heading)} ({Array.isArray(items) ? items.length : 0})
+                      </h3>
+                      <div className="mt-2 space-y-2">
+                        {Array.isArray(items) &&
+                          items.map((item) => (
+                            <div key={item.id} className="rounded border border-white/80 bg-white p-2.5 text-xs">
+                              <p className="font-semibold text-navy-900">{item.case_title}</p>
+                              <p className="font-mono text-[11px] text-slate-500">
+                                {item.neutral_citation} · Disposal: {item.disposal ?? "N/A"}
+                              </p>
+                              <p className="mt-1 text-slate-700">
+                                {item.similarities.join(" ")}
+                              </p>
+                              {item.subsequent_treatment_summary && (
+                                <p className="mt-1 text-[11px] text-amber-900">
+                                  Treatment: {item.subsequent_treatment_summary}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {strategyReport && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-3 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-navy-900">
+                    <Gavel className="h-4 w-4" aria-hidden="true" />
+                    Qualitative Case Strength: {strategyReport.qualitative_strength.replace(/_/g, " ")}
+                  </span>
+                  <span className="text-slate-600">{strategyReport.safety_notice}</span>
+                </div>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {strategyReport.strategies.map((opt) => (
+                    <article key={opt.key} className="rounded-lg border border-slate-200 p-4 text-xs">
+                      <h3 className="font-serif text-base font-semibold text-navy-900">{opt.title}</h3>
+                      <p className="mt-1 text-slate-700">{opt.legal_basis}</p>
+                      {opt.adverse_judgments.length > 0 && (
+                        <p className="mt-1.5 text-red-800">
+                          <strong>Adverse Authorities:</strong> {opt.adverse_judgments.join("; ")}
+                        </p>
+                      )}
+                      <p className="mt-1 text-slate-600">
+                        <strong>Advocate Questions:</strong> {opt.advocate_questions.join(" ")}
+                      </p>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-3 text-xs">
+              <div>
+                <label htmlFor="civil-principal" className="block font-medium text-slate-700">
+                  Optional Civil Principal (INR)
+                </label>
+                <input
+                  id="civil-principal"
+                  type="number"
+                  value={civilPrincipal}
+                  onChange={(e) => setCivilPrincipal(e.target.value)}
+                  placeholder="e.g. 500000"
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label htmlFor="civil-rate" className="block font-medium text-slate-700">
+                  Annual Interest Rate (%)
+                </label>
+                <input
+                  id="civil-rate"
+                  type="number"
+                  value={civilRate}
+                  onChange={(e) => setCivilRate(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label htmlFor="civil-years" className="block font-medium text-slate-700">
+                  Duration (Years)
+                </label>
+                <input
+                  id="civil-years"
+                  type="number"
+                  value={civilYears}
+                  onChange={(e) => setCivilYears(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                />
+              </div>
+            </div>
+
+            {exposureReport && (
+              <div className="space-y-3 rounded-lg border border-navy-200 p-4 text-xs">
+                <h3 className="font-serif text-base font-semibold text-navy-900">
+                  Three Analytical Exposure Scenarios (Applicable Date:{" "}
+                  {exposureReport.applicable_date ?? "Unspecified"})
+                </h3>
+                <div className="grid gap-3 md:grid-cols-3">
+                  <div className="rounded bg-slate-50 p-3">
+                    <strong>1. Minimum Statutory Exposure</strong>
+                    <p className="mt-1 text-slate-700">{exposureReport.minimum_exposure_summary}</p>
+                  </div>
+                  <div className="rounded bg-slate-50 p-3">
+                    <strong>2. Historical Judicial Outcomes</strong>
+                    <p className="mt-1 text-slate-700">
+                      {exposureReport.historical_outcomes_summary}
+                    </p>
+                  </div>
+                  <div className="rounded bg-amber-50 p-3">
+                    <strong>3. Maximum Statutory Ceiling</strong>
+                    <p className="mt-1 text-amber-950">
+                      {exposureReport.maximum_exposure_summary}
+                    </p>
+                  </div>
+                </div>
+                {exposureReport.civil_exposure &&
+                  exposureReport.civil_exposure.total_computed_civil_exposure_inr !== undefined && (
+                    <p className="font-mono text-navy-900">
+                      Deterministic Civil Financial Exposure: INR{" "}
+                      {String(exposureReport.civil_exposure.total_computed_civil_exposure_inr)}
+                    </p>
+                  )}
+              </div>
+            )}
+          </section>
         </>
       )}
     </div>

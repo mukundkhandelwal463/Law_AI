@@ -893,6 +893,70 @@ export const CaseDetailSchema = z.object({
   latest_analysis: CaseAnalysisSchema.nullable(),
 });
 
+export const SimilarCaseItemSchema = z.object({
+  id: z.string(),
+  judgment_id: z.string(),
+  case_title: z.string(),
+  neutral_citation: z.string().nullable(),
+  decision_date: z.string().nullable(),
+  disposal: z.string().nullable(),
+  outcome_bucket: z.string(),
+  similarity_score: z.number(),
+  similarities: z.array(z.string()),
+  differences: z.array(z.string()),
+  arguments_accepted: z.array(z.string()),
+  arguments_rejected: z.array(z.string()),
+  relevant_paragraphs: z.array(z.number()),
+  subsequent_treatment_summary: z.string().nullable(),
+});
+
+export const SimilarCasesReportSchema = z.object({
+  case_id: z.string(),
+  favourable: z.array(SimilarCaseItemSchema),
+  unfavourable: z.array(SimilarCaseItemSchema),
+  mixed: z.array(SimilarCaseItemSchema),
+  disclaimer: z.string(),
+});
+
+export const StrategyOptionSchema = z.object({
+  key: z.string(),
+  title: z.string(),
+  legal_basis: z.string(),
+  supporting_judgments: z.array(z.string()),
+  adverse_judgments: z.array(z.string()),
+  evidence_required: z.array(z.string()),
+  potential_objections: z.array(z.string()),
+  procedural_requirements: z.array(z.string()),
+  risks: z.array(z.string()),
+  missing_information: z.array(z.string()),
+  advocate_questions: z.array(z.string()),
+});
+
+export const CaseStrategyReportSchema = z.object({
+  id: z.string(),
+  case_id: z.string(),
+  qualitative_strength: z.string(),
+  strength_factors: z.record(z.string(), z.unknown()),
+  strategies: z.array(StrategyOptionSchema),
+  safety_notice: z.string(),
+  created_at: z.string(),
+});
+
+export const CaseExposureReportSchema = z.object({
+  id: z.string(),
+  case_id: z.string(),
+  applicable_date: z.string().nullable(),
+  criminal_regime: z.string().nullable(),
+  statutory_exposures: z.array(z.record(z.string(), z.unknown())),
+  minimum_exposure_summary: z.string(),
+  historical_outcomes_summary: z.string(),
+  maximum_exposure_summary: z.string(),
+  civil_exposure: z.record(z.string(), z.unknown()).nullable(),
+  remedies: z.array(z.record(z.string(), z.unknown())),
+  calculation_notes: z.array(z.string()),
+  created_at: z.string(),
+});
+
 export const ErrorEnvelopeSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -971,6 +1035,11 @@ export type CaseAnalysisItem = z.infer<typeof CaseAnalysisSchema>;
 export type CaseSummary = z.infer<typeof CaseSummarySchema>;
 export type PaginatedCasesResponse = z.infer<typeof PaginatedCasesSchema>;
 export type CaseDetailResponse = z.infer<typeof CaseDetailSchema>;
+export type SimilarCaseItem = z.infer<typeof SimilarCaseItemSchema>;
+export type SimilarCasesReportResponse = z.infer<typeof SimilarCasesReportSchema>;
+export type StrategyOption = z.infer<typeof StrategyOptionSchema>;
+export type CaseStrategyReportResponse = z.infer<typeof CaseStrategyReportSchema>;
+export type CaseExposureReportResponse = z.infer<typeof CaseExposureReportSchema>;
 
 let inMemoryCsrfToken: string | null = null;
 
@@ -1877,5 +1946,37 @@ export function updatePrivateCaseEvent(
 export function deletePrivateCase(caseId: string): Promise<MessageResponse> {
   return requestJson(`/cases/${caseId}`, MessageResponseSchema, {
     method: "DELETE",
+  });
+}
+
+export function fetchCaseSimilarCases(
+  caseId: string,
+  limit = 12
+): Promise<SimilarCasesReportResponse> {
+  return requestJson(`/cases/${caseId}/similar-cases`, SimilarCasesReportSchema, {
+    method: "POST",
+    body: { limit },
+  });
+}
+
+export function fetchCaseStrategy(caseId: string): Promise<CaseStrategyReportResponse> {
+  return requestJson(`/cases/${caseId}/strategy`, CaseStrategyReportSchema, {
+    method: "POST",
+  });
+}
+
+export function fetchCaseRiskAnalysis(
+  caseId: string,
+  payload: {
+    claimed_principal_inr?: number;
+    annual_interest_rate_pct?: number;
+    duration_years?: number;
+    contractual_penalty_cap_inr?: number;
+    claimed_damages_inr?: number;
+  } = {}
+): Promise<CaseExposureReportResponse> {
+  return requestJson(`/cases/${caseId}/risk-analysis`, CaseExposureReportSchema, {
+    method: "POST",
+    body: payload,
   });
 }
