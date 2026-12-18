@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = "no-reply@bharatlaw.local"
 
+    PACKAGE_SIGNING_PRIVATE_KEY_B64: str = ""
+    SOURCE_UPDATE_POLL_INTERVAL_SECONDS: int = 86400
+    SOURCE_UPDATE_RATE_LIMIT_DELAY_SECONDS: float = 0.0
+
     @model_validator(mode="after")
     def validate_production_secret(self) -> "Settings":
         """Reject placeholder or weak secrets outside development/test."""

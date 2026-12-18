@@ -1006,6 +1006,72 @@ export const DpdpExportSchema = z.object({
   disclosures: z.array(z.string()),
 });
 
+export const UpdateRunSchema = z.object({
+  id: z.string(),
+  source_id: z.string(),
+  triggered_by_id: z.string().nullable(),
+  trigger_mode: z.string(),
+  status: z.string(),
+  discovered_count: z.number(),
+  staged_count: z.number(),
+  skipped_count: z.number(),
+  failed_count: z.number(),
+  summary_json: z.record(z.string(), z.unknown()).nullable(),
+  error_message: z.string().nullable(),
+  started_at: z.string(),
+  completed_at: z.string().nullable(),
+});
+
+export const DataPackageSchema = z.object({
+  id: z.string(),
+  package_id: z.string(),
+  version: z.string(),
+  edition_compatibility: z.string(),
+  status: z.string(),
+  document_count: z.number(),
+  chunk_count: z.number(),
+  bundle_size_bytes: z.number(),
+  bundle_sha256: z.string(),
+  manifest_sha256: z.string(),
+  signature_algorithm: z.string(),
+  signature_b64: z.string(),
+  public_key_b64: z.string(),
+  published_at: z.string().nullable(),
+  revoked_reason: z.string().nullable(),
+  created_at: z.string(),
+});
+
+export const PackageVerificationSchema = z.object({
+  package_id: z.string(),
+  valid: z.boolean(),
+  signature_valid: z.boolean(),
+  manifest_hash_valid: z.boolean(),
+  bundle_hash_valid: z.boolean(),
+  chunks_hash_valid: z.boolean(),
+  verified_documents: z.number(),
+  errors: z.array(z.string()),
+});
+
+export const ModelCatalogueSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  role: z.string(),
+  provider: z.string(),
+  model_format: z.string(),
+  version_tag: z.string(),
+  sha256_digest: z.string().nullable(),
+  licence: z.string(),
+  commercial_use_allowed: z.boolean(),
+  context_length: z.number().nullable(),
+  supports_hindi: z.boolean(),
+  offline_compatible: z.boolean(),
+  is_active: z.boolean(),
+  download_source_url: z.string().nullable(),
+  notes: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
 export const ErrorEnvelopeSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -1093,6 +1159,10 @@ export type ReportType = z.infer<typeof ReportTypeSchema>;
 export type CaseReportItem = z.infer<typeof CaseReportSchema>;
 export type DpdpPrivacySummaryResponse = z.infer<typeof DpdpPrivacySummarySchema>;
 export type DpdpExportResponse = z.infer<typeof DpdpExportSchema>;
+export type UpdateRunItem = z.infer<typeof UpdateRunSchema>;
+export type DataPackageItem = z.infer<typeof DataPackageSchema>;
+export type PackageVerificationResult = z.infer<typeof PackageVerificationSchema>;
+export type ModelCatalogueItem = z.infer<typeof ModelCatalogueSchema>;
 
 let inMemoryCsrfToken: string | null = null;
 
@@ -2066,6 +2136,65 @@ export function eraseMyDpdpAccount(payload: {
 }): Promise<MessageResponse> {
   return requestJson("/auth/me", MessageResponseSchema, {
     method: "DELETE",
+    body: payload,
+  });
+}
+
+export function fetchAdminUpdateRuns(): Promise<UpdateRunItem[]> {
+  return requestJson("/admin/updates/runs", z.array(UpdateRunSchema));
+}
+
+export function fetchAdminPackages(): Promise<DataPackageItem[]> {
+  return requestJson("/admin/packages", z.array(DataPackageSchema));
+}
+
+export function adminBuildSignedPackage(payload: {
+  version: string;
+  edition_compatibility?: string;
+}): Promise<DataPackageItem> {
+  return requestJson("/admin/packages/build", DataPackageSchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function adminRevokePackage(
+  packageDbId: string,
+  reason: string
+): Promise<DataPackageItem> {
+  return requestJson(`/admin/packages/${packageDbId}/revoke`, DataPackageSchema, {
+    method: "POST",
+    body: { reason },
+  });
+}
+
+export function verifySignedPackage(packageDbId: string): Promise<PackageVerificationResult> {
+  return requestJson(`/updates/packages/${packageDbId}/verify`, PackageVerificationSchema, {
+    method: "POST",
+  });
+}
+
+export function getSignedPackageDownloadUrl(packageDbId: string): string {
+  return `${API_BASE}/updates/packages/${packageDbId}/download`;
+}
+
+export function fetchAdminModels(): Promise<ModelCatalogueItem[]> {
+  return requestJson("/admin/models", z.array(ModelCatalogueSchema));
+}
+
+export function adminUpsertModel(payload: {
+  name: string;
+  role: string;
+  provider: string;
+  model_format: string;
+  version_tag: string;
+  licence: string;
+  sha256_digest?: string;
+  offline_compatible?: boolean;
+  supports_hindi?: boolean;
+}): Promise<ModelCatalogueItem> {
+  return requestJson("/admin/models", ModelCatalogueSchema, {
+    method: "POST",
     body: payload,
   });
 }

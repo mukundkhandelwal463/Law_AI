@@ -13,6 +13,7 @@ import app.judgments.models  # noqa: F401
 import app.legal.models  # noqa: F401
 import app.rag.models  # noqa: F401
 import app.reports.models  # noqa: F401
+import app.updates.models  # noqa: F401
 import pytest
 from app.api.v1.assistant import get_llm_provider_dep
 from app.api.v1.health import collect_readiness_checks

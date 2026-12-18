@@ -19,7 +19,13 @@ celery_app.conf.update(
     timezone="Asia/Kolkata",
     enable_utc=True,
     task_track_started=True,
-    imports=("app.reports.service",),
+    imports=("app.reports.service", "app.updates.service"),
+    beat_schedule={
+        "poll-approved-sources-periodic": {
+            "task": "updates.poll_approved_sources",
+            "schedule": float(settings.SOURCE_UPDATE_POLL_INTERVAL_SECONDS),
+        }
+    },
 )
 
 

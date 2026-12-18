@@ -46,7 +46,7 @@ export function HomePage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <span className="inline-flex items-center gap-2 rounded-full border border-gold-500/40 bg-navy-800 px-3 py-1 text-xs font-medium text-gold-400">
             <Server className="h-3.5 w-3.5" aria-hidden="true" />
-            Phase 11 · Security Hardening &amp; DPDP Active
+            Online Edition v1.0 · Phases 0–12 Active (Offline-Ready Packages)
           </span>
 
           <div aria-live="polite" className="text-xs">

@@ -165,7 +165,7 @@ export function Layout({ children }: LayoutProps) {
       <footer className="border-t border-slate-200 bg-white px-6 py-6 text-xs text-slate-600">
         <div className="mx-auto flex max-w-6xl flex-col justify-between gap-2 sm:flex-row sm:items-center">
           <p>
-            BharatLaw AI · Phase 11 Security Hardening &amp; DPDP Active · Self-Hosted Open-Weight Architecture
+            BharatLaw AI · Online Edition v1.0 (Phases 0–12 Active) · Self-Hosted Open-Weight Architecture
           </p>
           <div className="flex gap-4">
             <Link to="/status" className="hover:text-navy-900 hover:underline">

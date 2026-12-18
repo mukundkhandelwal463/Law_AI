@@ -1523,4 +1523,161 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       expect(screen.getByRole("heading", { name: /Sign In/i })).toBeInTheDocument();
     });
   });
+
+  it("Phase 12 admin updates blocks regular users with 403 and lets admins build/verify signed packages", async () => {
+    window.history.pushState({}, "", "/admin/updates");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: {
+                id: "11111111-1111-1111-1111-111111111111",
+                email: "citizen@example.com",
+                full_name: "Citizen",
+                role: "user",
+                status: "active",
+                mfa_enabled: false,
+                email_verified_at: "2026-12-18T10:00:00Z",
+                created_at: "2026-12-18T09:00:00Z",
+              },
+              csrf_token: "csrf-u",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    const { unmount } = render(<App queryClient={createQueryClient(false)} />);
+    await waitFor(() => {
+      expect(screen.getByText(/403 — Access Denied/i)).toBeInTheDocument();
+    });
+    unmount();
+
+    let builtPkg = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: {
+                id: "22222222-2222-2222-2222-222222222222",
+                email: "admin@example.com",
+                full_name: "Super Admin",
+                role: "admin",
+                status: "active",
+                mfa_enabled: true,
+                email_verified_at: "2026-12-18T10:00:00Z",
+                created_at: "2026-12-18T09:00:00Z",
+              },
+              csrf_token: "csrf-admin",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/admin/updates/runs")) {
+        return Promise.resolve(new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } }));
+      }
+      if (url.endsWith("/admin/models")) {
+        return Promise.resolve(new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } }));
+      }
+      if (url.endsWith("/admin/packages/build") && init?.method === "POST") {
+        builtPkg = true;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: "pkg-1",
+              package_id: "bharatlaw-kb-20261219-abc123",
+              version: "1.0.0",
+              edition_compatibility: "online-v1/windows-offline-v1",
+              status: "signed",
+              document_count: 5,
+              chunk_count: 20,
+              bundle_size_bytes: 12000,
+              bundle_sha256: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+              manifest_sha256: "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+              signature_algorithm: "ed25519",
+              signature_b64: "sig==",
+              public_key_b64: "pub==",
+              published_at: "2026-12-19T00:00:00Z",
+              revoked_reason: null,
+              created_at: "2026-12-19T00:00:00Z",
+            }),
+            { status: 201, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/admin/packages")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              builtPkg
+                ? [
+                    {
+                      id: "pkg-1",
+                      package_id: "bharatlaw-kb-20261219-abc123",
+                      version: "1.0.0",
+                      edition_compatibility: "online-v1/windows-offline-v1",
+                      status: "signed",
+                      document_count: 5,
+                      chunk_count: 20,
+                      bundle_size_bytes: 12000,
+                      bundle_sha256: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+                      manifest_sha256: "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+                      signature_algorithm: "ed25519",
+                      signature_b64: "sig==",
+                      public_key_b64: "pub==",
+                      published_at: "2026-12-19T00:00:00Z",
+                      revoked_reason: null,
+                      created_at: "2026-12-19T00:00:00Z",
+                    },
+                  ]
+                : []
+            ),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/updates/packages/pkg-1/verify") && init?.method === "POST") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              package_id: "bharatlaw-kb-20261219-abc123",
+              valid: true,
+              signature_valid: true,
+              manifest_hash_valid: true,
+              bundle_hash_valid: true,
+              chunks_hash_valid: true,
+              verified_documents: 5,
+              errors: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Build & Sign Package/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Build & Sign Package/i }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/bharatlaw-kb-20261219-abc123/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByRole("button", { name: /Verify Signature/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Verify Signature/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Verified Ed25519 \+ SHA-256 \(5 docs\)/i)).toBeInTheDocument();
+    });
+  });
 });

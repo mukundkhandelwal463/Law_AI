@@ -316,7 +316,7 @@ def get_system_status(
                 key="source_updates",
                 name="Automated Source Updates & Signed Packages",
                 phase=12,
-                status="planned",
+                status="active",
                 summary="Scheduled approved-source polling and Ed25519 signed update packages.",
             ),
         ],

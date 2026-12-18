@@ -29,6 +29,7 @@ from app.rag.embeddings import get_embedding_provider
 from app.rag.keyword_search import SqlKeywordSearch
 from app.rag.reranker import get_rerank_provider
 from app.rag.vector_store import get_vector_store
+from app.updates.packages import build_signed_knowledge_package, verify_signed_package_bytes
 
 
 def seed_admin_user(
@@ -146,6 +147,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     backup_restore_parser.add_argument("--bundle-dir", required=True)
     backup_restore_parser.add_argument("--verify-only", action="store_true")
+
+    pkg_build_parser = subparsers.add_parser(
+        "build-signed-package",
+        help="Build and Ed25519-sign an offline-ready knowledge package ZIP bundle",
+    )
+    pkg_build_parser.add_argument("--version", required=True)
+    pkg_build_parser.add_argument("--edition", default="online-v1/windows-offline-v1")
+
+    pkg_verify_parser = subparsers.add_parser(
+        "verify-signed-package",
+        help="Verify Ed25519 signature and SHA-256 digests of a local package ZIP bundle",
+    )
+    pkg_verify_parser.add_argument("--zip-path", required=True)
+    pkg_verify_parser.add_argument("--expected-sha256", required=True)
+    pkg_verify_parser.add_argument("--public-key-b64", required=True)
 
     args = parser.parse_args(argv)
     if args.command == "seed-admin":
@@ -287,6 +303,47 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         finally:
             session.close()
+    if args.command == "build-signed-package":
+        session = get_session_factory()()
+        try:
+            pkg = build_signed_knowledge_package(
+                session,
+                version=args.version,
+                edition_compatibility=args.edition,
+                storage=get_object_storage(),
+                settings=get_settings(),
+                request_id="cli-package-build",
+            )
+            print(
+                f"Signed package built: id={pkg.package_id} docs={pkg.document_count} "
+                f"chunks={pkg.chunk_count} bundle_sha256={pkg.bundle_sha256} "
+                f"public_key_b64={pkg.public_key_b64}"
+            )
+            return 0
+        finally:
+            session.close()
+    if args.command == "verify-signed-package":
+        zip_bytes = Path(args.zip_path).read_bytes()
+        ver = verify_signed_package_bytes(
+            zip_bytes,
+            expected_bundle_sha256=args.expected_sha256,
+            expected_public_key_b64=args.public_key_b64,
+        )
+        print(
+            json.dumps(
+                {
+                    "valid": ver.valid,
+                    "signature_valid": ver.signature_valid,
+                    "manifest_hash_valid": ver.manifest_hash_valid,
+                    "bundle_hash_valid": ver.bundle_hash_valid,
+                    "chunks_hash_valid": ver.chunks_hash_valid,
+                    "verified_documents": ver.verified_documents,
+                    "errors": ver.errors,
+                },
+                indent=2,
+            )
+        )
+        return 0 if ver.valid else 1
     return 1
 
 

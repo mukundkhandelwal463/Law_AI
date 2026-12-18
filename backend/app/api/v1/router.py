@@ -14,6 +14,7 @@ from app.api.v1.judgments import judgments_admin_router, judgments_public_router
 from app.api.v1.legal import legal_admin_router, legal_public_router
 from app.api.v1.reports import reports_router
 from app.api.v1.retrieval import retrieval_admin_router, retrieval_public_router
+from app.api.v1.updates import updates_admin_router, updates_public_router
 
 api_router = APIRouter()
 api_router.include_router(health_router)
@@ -33,3 +34,5 @@ api_router.include_router(books_admin_router)
 api_router.include_router(cases_router)
 api_router.include_router(case_intelligence_router)
 api_router.include_router(reports_router)
+api_router.include_router(updates_public_router)
+api_router.include_router(updates_admin_router)
