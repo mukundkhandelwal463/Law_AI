@@ -10,6 +10,7 @@ interface LayoutProps {
 const publicNavItems = [
   { to: "/", label: "Overview" },
   { to: "/research", label: "Hybrid Search" },
+  { to: "/assistant", label: "AI Assistant" },
   { to: "/constitution", label: "Constitution" },
   { to: "/legislation", label: "Acts & Codes" },
   { to: "/judgments", label: "Judgments" },
@@ -151,7 +152,7 @@ export function Layout({ children }: LayoutProps) {
       <footer className="border-t border-slate-200 bg-white px-6 py-6 text-xs text-slate-600">
         <div className="mx-auto flex max-w-6xl flex-col justify-between gap-2 sm:flex-row sm:items-center">
           <p>
-            BharatLaw AI · Phase 5 Hybrid RAG Active · Self-Hosted Open-Weight Architecture
+            BharatLaw AI · Phase 6 Verified AI Assistant Active · Self-Hosted Open-Weight Architecture
           </p>
           <div className="flex gap-4">
             <Link to="/status" className="hover:text-navy-900 hover:underline">

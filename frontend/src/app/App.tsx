@@ -9,6 +9,7 @@ import { AdminJudgmentsPage } from "../pages/AdminJudgmentsPage";
 import { AdminLegislationPage } from "../pages/AdminLegislationPage";
 import { AdminPage } from "../pages/AdminPage";
 import { AdminReviewDetailPage } from "../pages/AdminReviewDetailPage";
+import { AssistantPage } from "../pages/AssistantPage";
 import { ConstitutionPage } from "../pages/ConstitutionPage";
 import { DashboardPage } from "../pages/DashboardPage";
 import { ForgotPasswordPage } from "../pages/ForgotPasswordPage";
@@ -41,6 +42,7 @@ export function App({ queryClient }: AppProps) {
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/research" element={<LegalResearchPage />} />
+              <Route path="/assistant" element={<AssistantPage />} />
               <Route path="/status" element={<StatusPage />} />
               <Route path="/constitution" element={<ConstitutionPage />} />
               <Route path="/legislation" element={<LegislationPage />} />

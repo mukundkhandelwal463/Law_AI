@@ -584,6 +584,86 @@ export const BenchmarkReportSchema = z.object({
   results: z.array(BenchmarkCaseResultSchema),
 });
 
+export const VerifiedCitationSchema = z.object({
+  chunk_id: z.string(),
+  document_id: z.string(),
+  title: z.string(),
+  source_type: z.string(),
+  authority_level: z.string(),
+  heading_path: z.string(),
+  citation_label: z.string().nullable(),
+  quoted_text: z.string(),
+  quote_verified: z.boolean(),
+  para_from: z.number().nullable(),
+  para_to: z.number().nullable(),
+  page_from: z.number().nullable(),
+  page_to: z.number().nullable(),
+  source_url: z.string().nullable(),
+});
+
+export const StructuredLegalAnswerSchema = z.object({
+  abstained: z.boolean(),
+  direct_answer: z.string(),
+  applicable_provisions: z.string(),
+  relevant_judgments: z.string(),
+  current_legal_position: z.string(),
+  secondary_commentary: z.string(),
+  limitations: z.string(),
+  rejected_citations_count: z.number(),
+  unverified_quotes_stripped: z.number(),
+});
+
+export const AskResponseSchema = z.object({
+  session_id: z.string(),
+  message_id: z.string(),
+  analysis: QueryAnalysisSchema,
+  answer: StructuredLegalAnswerSchema,
+  citations: z.array(VerifiedCitationSchema),
+  verification_status: z.string(),
+  warnings: z.array(z.string()),
+  prompt_version: z.string(),
+  model_name: z.string(),
+});
+
+export const ChatSessionSummarySchema = z.object({
+  id: z.string(),
+  owner_id: z.string(),
+  case_id: z.string().nullable(),
+  title: z.string(),
+  as_of_date: z.string().nullable(),
+  language: z.string(),
+  prompt_version: z.string(),
+  model_name: z.string(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export const PaginatedChatSessionsSchema = z.object({
+  items: z.array(ChatSessionSummarySchema),
+  total: z.number(),
+  page: z.number(),
+  page_size: z.number(),
+});
+
+export const ChatMessageSchema = z.object({
+  id: z.string(),
+  session_id: z.string(),
+  role: z.string(),
+  content: z.string(),
+  structured_answer_json: StructuredLegalAnswerSchema.nullable(),
+  citations_json: z.array(VerifiedCitationSchema).nullable(),
+  warnings_json: z.array(z.string()).nullable(),
+  verification_status: z.string(),
+  prompt_version: z.string().nullable(),
+  model_name: z.string().nullable(),
+  created_at: z.string(),
+});
+
+export const ChatSessionDetailSchema = z.object({
+  session: ChatSessionSummarySchema,
+  messages: z.array(ChatMessageSchema),
+});
+
 export const ErrorEnvelopeSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -637,6 +717,13 @@ export type LegalSearchResponse = z.infer<typeof LegalSearchResponseSchema>;
 export type ReindexResponse = z.infer<typeof ReindexResponseSchema>;
 export type BenchmarkCaseResult = z.infer<typeof BenchmarkCaseResultSchema>;
 export type BenchmarkReportResponse = z.infer<typeof BenchmarkReportSchema>;
+export type VerifiedCitation = z.infer<typeof VerifiedCitationSchema>;
+export type StructuredLegalAnswer = z.infer<typeof StructuredLegalAnswerSchema>;
+export type AskResponse = z.infer<typeof AskResponseSchema>;
+export type ChatSessionSummary = z.infer<typeof ChatSessionSummarySchema>;
+export type PaginatedChatSessionsResponse = z.infer<typeof PaginatedChatSessionsSchema>;
+export type ChatMessageItem = z.infer<typeof ChatMessageSchema>;
+export type ChatSessionDetailResponse = z.infer<typeof ChatSessionDetailSchema>;
 
 let inMemoryCsrfToken: string | null = null;
 
@@ -1260,4 +1347,120 @@ export function adminRunRetrievalBenchmark(
     method: "POST",
     body: payload,
   });
+}
+
+export function askLegalQuestion(payload: {
+  query: string;
+  session_id?: string;
+  as_of_date?: string;
+  authority_level?: string;
+  top_k?: number;
+}): Promise<AskResponse> {
+  const cleaned: Record<string, unknown> = { query: payload.query };
+  if (payload.session_id) cleaned.session_id = payload.session_id;
+  if (payload.as_of_date) cleaned.as_of_date = payload.as_of_date;
+  if (payload.authority_level) cleaned.authority_level = payload.authority_level;
+  if (payload.top_k !== undefined) cleaned.top_k = payload.top_k;
+  return requestJson("/legal/ask", AskResponseSchema, {
+    method: "POST",
+    body: cleaned,
+  });
+}
+
+export async function askLegalQuestionStream(
+  payload: {
+    query: string;
+    session_id?: string;
+    as_of_date?: string;
+    authority_level?: string;
+    top_k?: number;
+  },
+  callbacks: {
+    onToken?: (token: string) => void;
+    onVerified?: (res: AskResponse) => void;
+  }
+): Promise<AskResponse> {
+  const cleaned: Record<string, unknown> = { query: payload.query };
+  if (payload.session_id) cleaned.session_id = payload.session_id;
+  if (payload.as_of_date) cleaned.as_of_date = payload.as_of_date;
+  if (payload.authority_level) cleaned.authority_level = payload.authority_level;
+  if (payload.top_k !== undefined) cleaned.top_k = payload.top_k;
+
+  const headers: Record<string, string> = {
+    Accept: "text/event-stream",
+    "Content-Type": "application/json",
+  };
+  const csrf = readCsrfCookie() ?? inMemoryCsrfToken;
+  if (csrf) {
+    headers["X-CSRF-Token"] = csrf;
+  }
+
+  const response = await fetch(`${API_BASE}/legal/ask/stream`, {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(cleaned),
+  });
+  if (!response.ok || !response.body) {
+    throw new ApiClientError(`Stream request failed (${response.status})`, response.status);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let verifiedResult: AskResponse | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split("\n\n");
+    buffer = frames.pop() ?? "";
+    for (const frame of frames) {
+      let eventName = "message";
+      let dataLine = "";
+      for (const line of frame.split("\n")) {
+        if (line.startsWith("event:")) eventName = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLine = line.slice(5).trim();
+      }
+      if (!dataLine) continue;
+      const parsedJson: unknown = JSON.parse(dataLine);
+      if (
+        eventName === "token" &&
+        typeof parsedJson === "object" &&
+        parsedJson !== null &&
+        "token" in parsedJson
+      ) {
+        const tok = (parsedJson as { token?: unknown }).token;
+        if (typeof tok === "string") {
+          callbacks.onToken?.(tok);
+        }
+      } else if (eventName === "verified") {
+        verifiedResult = AskResponseSchema.parse(parsedJson);
+        callbacks.onVerified?.(verifiedResult);
+      } else if (eventName === "error") {
+        const msg =
+          typeof parsedJson === "object" &&
+          parsedJson !== null &&
+          "message" in parsedJson &&
+          typeof (parsedJson as { message?: unknown }).message === "string"
+            ? (parsedJson as { message: string }).message
+            : "LLM inference stream error.";
+        throw new ApiClientError(msg, 503, "llm_unavailable");
+      }
+    }
+  }
+
+  if (!verifiedResult) {
+    throw new ApiClientError("Assistant stream completed without verified response.", 502);
+  }
+  return verifiedResult;
+}
+
+export function fetchChatSessions(page = 1, pageSize = 25): Promise<PaginatedChatSessionsResponse> {
+  return requestJson(`/chat/sessions?page=${page}&page_size=${pageSize}`, PaginatedChatSessionsSchema);
+}
+
+export function fetchChatSessionDetail(sessionId: string): Promise<ChatSessionDetailResponse> {
+  return requestJson(`/chat/sessions/${sessionId}`, ChatSessionDetailSchema);
 }

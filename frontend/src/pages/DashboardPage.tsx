@@ -1,7 +1,7 @@
 import { FormEvent, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { KeyRound, ShieldCheck, UserCheck } from "lucide-react";
-import { Navigate } from "react-router-dom";
+import { KeyRound, MessageSquare, Search, ShieldCheck, UserCheck } from "lucide-react";
+import { Link, Navigate } from "react-router-dom";
 import {
   ApiClientError,
   fetchSystemStatus,
@@ -68,7 +68,21 @@ export function DashboardPage() {
           <h1 className="mt-1 font-serif text-2xl font-semibold">{user.full_name}</h1>
           <p className="text-sm text-slate-300">{user.email}</p>
         </div>
-        <div className="flex flex-wrap gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Link
+            to="/assistant"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-3 py-1.5 font-semibold text-navy-950 hover:bg-gold-400"
+          >
+            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+            AI Legal Assistant
+          </Link>
+          <Link
+            to="/research"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-gold-400 px-3 py-1.5 font-semibold text-gold-300 hover:bg-navy-800"
+          >
+            <Search className="h-3.5 w-3.5" aria-hidden="true" />
+            Hybrid Search
+          </Link>
           <span className="inline-flex items-center gap-1 rounded-full bg-navy-800 px-3 py-1 text-gold-400 ring-1 ring-gold-500/40">
             <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
             Role: {user.role}

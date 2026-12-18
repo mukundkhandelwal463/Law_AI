@@ -663,4 +663,209 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       expect(screen.getByText(/2024-07-01/)).toBeInTheDocument();
     });
   });
+
+  it("renders verified citations and structured answer in /assistant after consultation", async () => {
+    window.history.pushState({}, "", "/assistant");
+    let hasAsked = false;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: {
+                id: "11111111-1111-1111-1111-111111111111",
+                email: "advocate@example.com",
+                full_name: "Fictional Advocate",
+                role: "advocate",
+                status: "active",
+                mfa_enabled: false,
+                email_verified_at: "2026-12-18T10:00:00Z",
+                created_at: "2026-12-18T09:00:00Z",
+              },
+              csrf_token: "csrf-123",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.includes("/chat/sessions?")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              items: hasAsked
+                ? [
+                    {
+                      id: "99999999-9999-9999-9999-999999999999",
+                      owner_id: "11111111-1111-1111-1111-111111111111",
+                      case_id: null,
+                      title: "Article 21 personal liberty",
+                      as_of_date: null,
+                      language: "en",
+                      prompt_version: "bharatlaw-legal-qa-v1.0",
+                      model_name: "grounded-local-synthesizer",
+                      created_at: "2026-12-18T12:00:00Z",
+                      updated_at: "2026-12-18T12:00:00Z",
+                    },
+                  ]
+                : [],
+              total: hasAsked ? 1 : 0,
+              page: 1,
+              page_size: 25,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/legal/ask") && init?.method === "POST") {
+        hasAsked = true;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              session_id: "99999999-9999-9999-9999-999999999999",
+              message_id: "88888888-8888-8888-8888-888888888888",
+              analysis: {
+                language: "en",
+                articles: ["21"],
+                sections: [],
+                citations: [],
+                detected_event_date: null,
+                is_criminal_query: false,
+                warnings: [],
+              },
+              answer: {
+                abstained: false,
+                direct_answer: "Article 21 protects life and personal liberty.",
+                applicable_provisions: "Article 21 of the Constitution of India.",
+                relevant_judgments: "Verified privacy bench decision.",
+                current_legal_position: "In force.",
+                secondary_commentary: "Commentary explains due process.",
+                limitations: "Research aid only.",
+                rejected_citations_count: 0,
+                unverified_quotes_stripped: 0,
+              },
+              citations: [
+                {
+                  chunk_id: "11111111-1111-1111-1111-111111111111",
+                  document_id: "22222222-2222-2222-2222-222222222222",
+                  title: "Constitution of India (Official Text)",
+                  source_type: "constitution",
+                  authority_level: "primary",
+                  heading_path: "Constitution of India > Article 21",
+                  citation_label: null,
+                  quoted_text: "No person shall be deprived of his life or personal liberty",
+                  quote_verified: true,
+                  para_from: null,
+                  para_to: null,
+                  page_from: null,
+                  page_to: null,
+                  source_url: "https://legislative.gov.in/",
+                },
+              ],
+              verification_status: "verified",
+              warnings: [],
+              prompt_version: "bharatlaw-legal-qa-v1.0",
+              model_name: "grounded-local-synthesizer",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/chat/sessions/99999999-9999-9999-9999-999999999999")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              session: {
+                id: "99999999-9999-9999-9999-999999999999",
+                owner_id: "11111111-1111-1111-1111-111111111111",
+                case_id: null,
+                title: "Article 21 personal liberty",
+                as_of_date: null,
+                language: "en",
+                prompt_version: "bharatlaw-legal-qa-v1.0",
+                model_name: "grounded-local-synthesizer",
+                created_at: "2026-12-18T12:00:00Z",
+                updated_at: "2026-12-18T12:00:00Z",
+              },
+              messages: [
+                {
+                  id: "77777777-7777-7777-7777-777777777777",
+                  session_id: "99999999-9999-9999-9999-999999999999",
+                  role: "user",
+                  content: "What does Article 21 protect?",
+                  structured_answer_json: null,
+                  citations_json: null,
+                  warnings_json: null,
+                  verification_status: "user_query",
+                  prompt_version: null,
+                  model_name: null,
+                  created_at: "2026-12-18T12:00:00Z",
+                },
+                {
+                  id: "88888888-8888-8888-8888-888888888888",
+                  session_id: "99999999-9999-9999-9999-999999999999",
+                  role: "assistant",
+                  content: "Article 21 protects life and personal liberty.",
+                  structured_answer_json: {
+                    abstained: false,
+                    direct_answer: "Article 21 protects life and personal liberty.",
+                    applicable_provisions: "Article 21 of the Constitution of India.",
+                    relevant_judgments: "Verified privacy bench decision.",
+                    current_legal_position: "In force.",
+                    secondary_commentary: "Commentary explains due process.",
+                    limitations: "Research aid only.",
+                    rejected_citations_count: 0,
+                    unverified_quotes_stripped: 0,
+                  },
+                  citations_json: [
+                    {
+                      chunk_id: "11111111-1111-1111-1111-111111111111",
+                      document_id: "22222222-2222-2222-2222-222222222222",
+                      title: "Constitution of India (Official Text)",
+                      source_type: "constitution",
+                      authority_level: "primary",
+                      heading_path: "Constitution of India > Article 21",
+                      citation_label: null,
+                      quoted_text: "No person shall be deprived of his life or personal liberty",
+                      quote_verified: true,
+                      para_from: null,
+                      para_to: null,
+                      page_from: null,
+                      page_to: null,
+                      source_url: "https://legislative.gov.in/",
+                    },
+                  ],
+                  warnings_json: [],
+                  verification_status: "verified",
+                  prompt_version: "bharatlaw-legal-qa-v1.0",
+                  model_name: "grounded-local-synthesizer",
+                  created_at: "2026-12-18T12:00:01Z",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Ask a legal question/i)).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Ask a legal question/i), {
+      target: { value: "What does Article 21 protect?" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ask Assistant/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Citations Verified/i)).toBeInTheDocument();
+      expect(screen.getByText(/Quote Verified/i)).toBeInTheDocument();
+      expect(screen.getByText(/Constitution of India \(Official Text\)/i)).toBeInTheDocument();
+    });
+  });
 });

@@ -9,7 +9,7 @@ _LATIN_RE = re.compile(r"[A-Za-z]")
 _ARTICLE_RE = re.compile(r"\bArticle(?:s)?\s+(\d+[A-Z]?)\b", re.IGNORECASE)
 _SECTION_RE = re.compile(r"\bSection(?:s)?\s+(\d+[A-Z]?)\b", re.IGNORECASE)
 _CITATION_RE = re.compile(
-    r"\b(?:\d{4}\s+INSC\s+\d+|\(\d{4}\)\s+\d+\s+SCC\s+\d+|AIR\s+\d{4}\s+SC\s+\d+)\b"
+    r"(?:\b\d{4}\s+INSC\s+\d+\b|\(\d{4}\)\s+\d+\s+SCC\s+\d+\b|\bAIR\s+\d{4}\s+SC\s+\d+\b)"
 )
 _ISO_DATE_RE = re.compile(r"\b((?:19|20)\d{2}-\d{2}-\d{2})\b")
 _CRIMINAL_KEYWORDS = (

@@ -261,7 +261,7 @@ def get_system_status(
                 key="rag_assistant",
                 name="Hybrid Legal RAG & Verified AI Assistant",
                 phase=6,
-                status="planned",
+                status="active",
                 summary="Self-hosted open-weight inference with strict citation verification.",
             ),
             ModuleStatusItem(

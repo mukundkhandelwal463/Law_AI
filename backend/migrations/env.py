@@ -2,6 +2,7 @@
 
 from logging.config import fileConfig
 
+import app.assistant.models  # noqa: F401
 import app.auth.models  # noqa: F401
 import app.ingestion.models  # noqa: F401
 import app.judgments.models  # noqa: F401

@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     LLM_PROVIDER: Literal["ollama", "vllm", "llama_cpp"] = "ollama"
     LLM_BASE_URL: str = "http://localhost:11434"
     LLM_MODEL: str = "qwen2.5:7b-instruct"
+    LLM_TIMEOUT_SECONDS: float = 30.0
     EMBEDDING_PROVIDER: str = "bge-m3"
     EMBEDDING_URL: str = ""
     RERANK_PROVIDER: str = "bge-reranker"

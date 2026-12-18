@@ -3,16 +3,24 @@
 from collections.abc import Generator
 from pathlib import Path
 
+import app.assistant.models  # noqa: F401
 import app.auth.models  # noqa: F401
 import app.ingestion.models  # noqa: F401
 import app.judgments.models  # noqa: F401
 import app.legal.models  # noqa: F401
 import app.rag.models  # noqa: F401
 import pytest
+from app.api.v1.assistant import get_llm_provider_dep
 from app.api.v1.health import collect_readiness_checks
+from app.assistant.llm import LocalGroundedSynthesisLLMProvider
 from app.auth.email_service import DevOutboxEmailAdapter, EmailAdapter, get_email_adapter
 from app.auth.rate_limit import RateLimiter, get_rate_limiter
-from app.core.adapters import AdapterHealth, LocalFilesystemObjectStorage, ObjectStorage
+from app.core.adapters import (
+    AdapterHealth,
+    LLMProvider,
+    LocalFilesystemObjectStorage,
+    ObjectStorage,
+)
 from app.db.base import Base
 from app.db.session import get_db
 from app.ingestion.service import get_object_storage
@@ -81,6 +89,9 @@ def client(
     def override_storage() -> ObjectStorage:
         return storage
 
+    def override_llm() -> LLMProvider:
+        return LocalGroundedSynthesisLLMProvider()
+
     async def override_readiness() -> dict[str, AdapterHealth]:
         return {
             "database": AdapterHealth(status="ok", backend="sqlite", detail="Test DB ok"),
@@ -93,6 +104,7 @@ def client(
     app.dependency_overrides[get_email_adapter] = override_email_adapter
     app.dependency_overrides[get_rate_limiter] = override_rate_limiter
     app.dependency_overrides[get_object_storage] = override_storage
+    app.dependency_overrides[get_llm_provider_dep] = override_llm
     app.dependency_overrides[collect_readiness_checks] = override_readiness
 
     _LOCAL_VECTOR_STORE_SINGLETON.clear()
