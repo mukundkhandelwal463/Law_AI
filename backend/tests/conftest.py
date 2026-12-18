@@ -3,8 +3,11 @@
 from collections.abc import Generator
 from pathlib import Path
 
+import app.auth.models  # noqa: F401
 import pytest
 from app.api.v1.health import collect_readiness_checks
+from app.auth.email_service import DevOutboxEmailAdapter, EmailAdapter, get_email_adapter
+from app.auth.rate_limit import RateLimiter, get_rate_limiter
 from app.core.adapters import AdapterHealth
 from app.db.base import Base
 from app.db.session import get_db
@@ -38,12 +41,34 @@ def test_db_session(tmp_path: Path) -> Generator[Session, None, None]:
 
 
 @pytest.fixture()
-def client(test_db_session: Session) -> Generator[TestClient, None, None]:
-    """FastAPI TestClient wired to an isolated test database."""
+def dev_email_outbox() -> DevOutboxEmailAdapter:
+    """In-memory email outbox adapter for inspecting verification/reset emails in tests."""
+    return DevOutboxEmailAdapter(write_to_disk=False)
+
+
+@pytest.fixture()
+def test_rate_limiter() -> RateLimiter:
+    """Isolated in-memory rate limiter per test."""
+    return RateLimiter(redis_url="memory://", max_requests=25, window_seconds=60)
+
+
+@pytest.fixture()
+def client(
+    test_db_session: Session,
+    dev_email_outbox: DevOutboxEmailAdapter,
+    test_rate_limiter: RateLimiter,
+) -> Generator[TestClient, None, None]:
+    """FastAPI TestClient wired to an isolated test database, email outbox, and limiter."""
     app = create_app()
 
     def override_get_db() -> Generator[Session, None, None]:
         yield test_db_session
+
+    def override_email_adapter() -> EmailAdapter:
+        return dev_email_outbox
+
+    def override_rate_limiter() -> RateLimiter:
+        return test_rate_limiter
 
     async def override_readiness() -> dict[str, AdapterHealth]:
         return {
@@ -54,6 +79,8 @@ def client(test_db_session: Session) -> Generator[TestClient, None, None]:
         }
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_email_adapter] = override_email_adapter
+    app.dependency_overrides[get_rate_limiter] = override_rate_limiter
     app.dependency_overrides[collect_readiness_checks] = override_readiness
 
     with TestClient(app) as test_client:

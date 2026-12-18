@@ -1,12 +1,13 @@
 import { ReactNode } from "react";
-import { Link, NavLink } from "react-router-dom";
-import { Scale, ShieldCheck } from "lucide-react";
+import { Link, NavLink, useNavigate } from "react-router-dom";
+import { LogOut, Scale, ShieldCheck } from "lucide-react";
+import { useAuth } from "../lib/useAuth";
 
 interface LayoutProps {
   children: ReactNode;
 }
 
-const navItems = [
+const publicNavItems = [
   { to: "/", label: "Overview" },
   { to: "/status", label: "System Readiness" },
   { to: "/privacy", label: "Privacy & DPDP" },
@@ -14,6 +15,14 @@ const navItems = [
 ];
 
 export function Layout({ children }: LayoutProps) {
+  const { user, isAdminPanelUser, logout } = useAuth();
+  const navigate = useNavigate();
+
+  async function handleLogout() {
+    await logout();
+    navigate("/login");
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
       <a
@@ -40,7 +49,7 @@ export function Layout({ children }: LayoutProps) {
           </Link>
 
           <nav aria-label="Primary navigation" className="flex flex-wrap items-center gap-2">
-            {navItems.map((item) => (
+            {publicNavItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
@@ -56,6 +65,66 @@ export function Layout({ children }: LayoutProps) {
                 {item.label}
               </NavLink>
             ))}
+
+            {user ? (
+              <>
+                <NavLink
+                  to="/dashboard"
+                  className={({ isActive }) =>
+                    `rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                      isActive
+                        ? "bg-navy-800 text-gold-400 ring-1 ring-gold-500/40"
+                        : "text-slate-200 hover:bg-navy-800 hover:text-white"
+                    }`
+                  }
+                >
+                  Workspace
+                </NavLink>
+                {isAdminPanelUser && (
+                  <NavLink
+                    to="/admin"
+                    className={({ isActive }) =>
+                      `rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                        isActive
+                          ? "bg-navy-800 text-gold-400 ring-1 ring-gold-500/40"
+                          : "text-gold-300 hover:bg-navy-800 hover:text-gold-200"
+                      }`
+                    }
+                  >
+                    Admin Centre
+                  </NavLink>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-600 px-3 py-2 text-sm font-medium text-slate-100 hover:border-gold-400 hover:text-gold-400"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                  Sign Out
+                </button>
+              </>
+            ) : (
+              <>
+                <NavLink
+                  to="/login"
+                  className={({ isActive }) =>
+                    `rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                      isActive
+                        ? "bg-navy-800 text-gold-400 ring-1 ring-gold-500/40"
+                        : "text-slate-200 hover:bg-navy-800 hover:text-white"
+                    }`
+                  }
+                >
+                  Sign In
+                </NavLink>
+                <NavLink
+                  to="/signup"
+                  className="rounded-md bg-gold-500 px-3.5 py-2 text-sm font-semibold text-navy-950 transition hover:bg-gold-400"
+                >
+                  Register
+                </NavLink>
+              </>
+            )}
           </nav>
         </div>
       </header>
@@ -77,7 +146,7 @@ export function Layout({ children }: LayoutProps) {
       <footer className="border-t border-slate-200 bg-white px-6 py-6 text-xs text-slate-600">
         <div className="mx-auto flex max-w-6xl flex-col justify-between gap-2 sm:flex-row sm:items-center">
           <p>
-            BharatLaw AI · Phase 0 Foundation · Self-Hosted Open-Weight Architecture (Offline Windows Ready)
+            BharatLaw AI · Phase 1 Auth &amp; RBAC Active · Self-Hosted Open-Weight Architecture
           </p>
           <div className="flex gap-4">
             <Link to="/status" className="hover:text-navy-900 hover:underline">

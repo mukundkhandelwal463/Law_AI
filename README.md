@@ -61,6 +61,7 @@ pip install -r backend\requirements.txt -r backend\requirements-dev.txt
 cd backend
 $env:DATABASE_URL="sqlite+pysqlite:///./bharatlaw_dev.db"
 alembic upgrade head
+python -m app.cli seed-admin --email admin@example.org --full-name "Platform Admin" --password "ChangeThisAdminPass123" --role admin
 uvicorn app.main:app --reload --port 8000
 ```
 

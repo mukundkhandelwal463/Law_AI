@@ -25,6 +25,13 @@ class Settings(BaseSettings):
 
     SECRET_KEY: str = Field(default="dev-only-change-this-secret-key-min-32-chars")  # noqa: S105
     ALLOWED_ORIGINS: str = "http://localhost:5173,http://localhost:8080,http://127.0.0.1:5173"
+    SESSION_COOKIE_NAME: str = "bharatlaw_session"
+    CSRF_COOKIE_NAME: str = "bharatlaw_csrf"
+    SESSION_TTL_HOURS: int = 24
+    COOKIE_SECURE: bool | None = None
+    AUTH_RATE_LIMIT_MAX: int = 10
+    AUTH_RATE_LIMIT_WINDOW_SECONDS: int = 60
+    PUBLIC_APP_URL: str = "http://localhost:8080"
 
     DATABASE_URL: str = "sqlite+pysqlite:///./bharatlaw_dev.db"
     REDIS_URL: str = "redis://localhost:6379/0"
@@ -79,6 +86,13 @@ class Settings(BaseSettings):
     def is_sqlite(self) -> bool:
         """Return True when configured with a SQLite database URL."""
         return self.DATABASE_URL.startswith("sqlite")
+
+    @property
+    def cookie_secure_enabled(self) -> bool:
+        """Determine whether Secure flag is set on session/CSRF cookies."""
+        if self.COOKIE_SECURE is not None:
+            return self.COOKIE_SECURE
+        return self.APP_ENV in ("staging", "production")
 
 
 @lru_cache(maxsize=1)

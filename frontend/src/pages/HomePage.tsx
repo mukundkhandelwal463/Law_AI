@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { BookOpen, Database, FileCheck2, Lock, Server, Shield } from "lucide-react";
+import { BookOpen, Database, FileCheck2, Lock, Server, Shield, UserPlus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { fetchHealth, fetchSystemStatus } from "../lib/api";
+import { useAuth } from "../lib/useAuth";
 
 const pillars = [
   {
@@ -23,6 +24,7 @@ const pillars = [
 ];
 
 export function HomePage() {
+  const { user } = useAuth();
   const healthQuery = useQuery({
     queryKey: ["health"],
     queryFn: fetchHealth,
@@ -44,7 +46,7 @@ export function HomePage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <span className="inline-flex items-center gap-2 rounded-full border border-gold-500/40 bg-navy-800 px-3 py-1 text-xs font-medium text-gold-400">
             <Server className="h-3.5 w-3.5" aria-hidden="true" />
-            Phase 0 · Platform Foundation
+            Phase 1 · Auth &amp; RBAC Active
           </span>
 
           <div aria-live="polite" className="text-xs">
@@ -76,19 +78,36 @@ export function HomePage() {
         </p>
 
         <div className="mt-8 flex flex-wrap gap-3">
+          {user ? (
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-5 py-2.5 text-sm font-semibold text-navy-950 transition hover:bg-gold-400"
+            >
+              <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+              Open Workspace
+            </Link>
+          ) : (
+            <Link
+              to="/signup"
+              className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-5 py-2.5 text-sm font-semibold text-navy-950 transition hover:bg-gold-400"
+            >
+              <UserPlus className="h-4 w-4" aria-hidden="true" />
+              Create Research Account
+            </Link>
+          )}
           <Link
             to="/status"
-            className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-5 py-2.5 text-sm font-semibold text-navy-950 transition hover:bg-gold-400"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-500 px-5 py-2.5 text-sm font-medium text-white transition hover:border-gold-400 hover:text-gold-400"
           >
             <FileCheck2 className="h-4 w-4" aria-hidden="true" />
-            Inspect Live Infrastructure Readiness
+            Live Infrastructure Readiness
           </Link>
           <Link
             to="/privacy"
             className="inline-flex items-center gap-2 rounded-lg border border-slate-500 px-5 py-2.5 text-sm font-medium text-white transition hover:border-gold-400 hover:text-gold-400"
           >
             <Shield className="h-4 w-4" aria-hidden="true" />
-            Online Processing &amp; Privacy Disclosure
+            Online Processing &amp; Privacy
           </Link>
         </div>
       </motion.section>

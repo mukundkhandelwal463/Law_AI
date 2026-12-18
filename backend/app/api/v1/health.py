@@ -163,7 +163,7 @@ def get_system_status(
                 key="auth",
                 name="Authentication, RBAC & Audit Logs",
                 phase=1,
-                status="planned",
+                status="active",
                 summary="Argon2id accounts, HttpOnly sessions, admin MFA, and role enforcement.",
             ),
             ModuleStatusItem(

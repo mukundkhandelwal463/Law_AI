@@ -2,11 +2,19 @@ import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Layout } from "../components/Layout";
+import { AuthProvider } from "../lib/authContext";
 import { createQueryClient } from "../lib/queryClient";
+import { AdminPage } from "../pages/AdminPage";
+import { DashboardPage } from "../pages/DashboardPage";
+import { ForgotPasswordPage } from "../pages/ForgotPasswordPage";
 import { HomePage } from "../pages/HomePage";
+import { LoginPage } from "../pages/LoginPage";
 import { PrivacyPage } from "../pages/PrivacyPage";
+import { ResetPasswordPage } from "../pages/ResetPasswordPage";
+import { SignupPage } from "../pages/SignupPage";
 import { StatusPage } from "../pages/StatusPage";
 import { TermsPage } from "../pages/TermsPage";
+import { VerifyEmailPage } from "../pages/VerifyEmailPage";
 
 interface AppProps {
   queryClient?: QueryClient;
@@ -17,16 +25,25 @@ export function App({ queryClient }: AppProps) {
 
   return (
     <QueryClientProvider client={defaultClient}>
-      <BrowserRouter>
-        <Layout>
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/status" element={<StatusPage />} />
-            <Route path="/privacy" element={<PrivacyPage />} />
-            <Route path="/terms" element={<TermsPage />} />
-          </Routes>
-        </Layout>
-      </BrowserRouter>
+      <AuthProvider>
+        <BrowserRouter>
+          <Layout>
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/status" element={<StatusPage />} />
+              <Route path="/privacy" element={<PrivacyPage />} />
+              <Route path="/terms" element={<TermsPage />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/signup" element={<SignupPage />} />
+              <Route path="/verify-email" element={<VerifyEmailPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/admin" element={<AdminPage />} />
+            </Routes>
+          </Layout>
+        </BrowserRouter>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }
