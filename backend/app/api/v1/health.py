@@ -1,0 +1,221 @@
+"""Health, readiness, and transparent system capability routes."""
+
+from datetime import UTC, datetime
+from typing import Annotated
+
+import redis
+from fastapi import APIRouter, Depends, Response, status
+from redis.exceptions import RedisError
+from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.core.adapters import (
+    AdapterHealth,
+    LocalFilesystemObjectStorage,
+    ObjectStorage,
+    QdrantHealthAdapter,
+    S3ObjectStorage,
+)
+from app.core.config import Settings, get_settings
+from app.db.base import SystemMetadata
+from app.db.session import check_database_health, get_db
+from app.schemas.system import (
+    CorpusCounts,
+    HealthResponse,
+    ModuleStatusItem,
+    ReadinessResponse,
+    SystemStatusResponse,
+)
+
+router = APIRouter(tags=["system"])
+
+
+def _build_storage_adapter(settings: Settings) -> ObjectStorage:
+    if settings.OBJECT_STORAGE_BACKEND == "local":
+        return LocalFilesystemObjectStorage(settings.LOCAL_STORAGE_PATH)
+    return S3ObjectStorage(
+        endpoint_url=settings.S3_ENDPOINT,
+        access_key=settings.S3_ACCESS_KEY,
+        secret_key=settings.S3_SECRET_KEY,
+        bucket=settings.S3_BUCKET,
+        region=settings.S3_REGION,
+    )
+
+
+def check_redis_health(settings: Settings) -> AdapterHealth:
+    """Ping configured Redis broker/cache instance with short timeout."""
+    client: redis.Redis[bytes] | None = None
+    try:
+        client = redis.from_url(
+            settings.REDIS_URL,
+            socket_connect_timeout=1.5,
+            socket_timeout=1.5,
+        )
+        ok = bool(client.ping())
+        return AdapterHealth(
+            status="ok" if ok else "unavailable",
+            backend="redis",
+            detail="Redis PING succeeded" if ok else "Redis PING returned false",
+        )
+    except RedisError as exc:
+        return AdapterHealth(
+            status="unavailable",
+            backend="redis",
+            detail=f"Redis unreachable ({type(exc).__name__})",
+        )
+    finally:
+        if client is not None:
+            client.close()
+
+
+async def collect_readiness_checks(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, AdapterHealth]:
+    """Probe database, Redis, Qdrant, and object storage."""
+    db_health = check_database_health()
+    redis_health = check_redis_health(settings)
+    qdrant_health = await QdrantHealthAdapter(
+        base_url=settings.QDRANT_URL,
+        api_key=settings.QDRANT_API_KEY,
+    ).health_check()
+    storage_health = _build_storage_adapter(settings).health_check()
+
+    return {
+        "database": db_health,
+        "redis": redis_health,
+        "qdrant": qdrant_health,
+        "storage": storage_health,
+    }
+
+
+@router.get("/health", response_model=HealthResponse, summary="Liveness check")
+async def get_health(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> HealthResponse:
+    """Return fast process liveness status."""
+    return HealthResponse(
+        status="ok",
+        app=settings.APP_NAME,
+        version=settings.APP_VERSION,
+        environment=settings.APP_ENV,
+        timestamp=datetime.now(UTC),
+    )
+
+
+@router.get(
+    "/ready",
+    response_model=ReadinessResponse,
+    summary="Infrastructure readiness check",
+)
+async def get_readiness(
+    response: Response,
+    checks: Annotated[dict[str, AdapterHealth], Depends(collect_readiness_checks)],
+) -> ReadinessResponse:
+    """Return 200 when all core dependencies are healthy, or 503 when degraded."""
+    all_ok = all(item.status == "ok" for item in checks.values())
+    if not all_ok:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return ReadinessResponse(
+        status="ready" if all_ok else "degraded",
+        checks=checks,
+        timestamp=datetime.now(UTC),
+    )
+
+
+@router.get(
+    "/system/status",
+    response_model=SystemStatusResponse,
+    summary="Platform capability and disclosure overview",
+)
+def get_system_status(
+    settings: Annotated[Settings, Depends(get_settings)],
+    db: Annotated[Session, Depends(get_db)],
+) -> SystemStatusResponse:
+    """Expose honest phase status, zero-mock corpus counts, and required notices."""
+    # Verify metadata query works on migrated DBs; ignore if DB has not migrated yet.
+    try:
+        db.execute(select(func.count()).select_from(SystemMetadata)).scalar_one()
+    except SQLAlchemyError:
+        pass
+
+    return SystemStatusResponse(
+        app=settings.APP_NAME,
+        version=settings.APP_VERSION,
+        edition="online",
+        offline_ready_architecture=True,
+        llm_mode=f"self-hosted ({settings.LLM_PROVIDER})",
+        corpus_counts=CorpusCounts(
+            constitution_articles=0,
+            legislation_acts=0,
+            judgments=0,
+            books=0,
+        ),
+        modules=[
+            ModuleStatusItem(
+                key="foundation",
+                name="Platform Foundation & Adapter Boundaries",
+                phase=0,
+                status="active",
+                summary="API v1 health/readiness, migrations, redacted logging, and Docker stack.",
+            ),
+            ModuleStatusItem(
+                key="auth",
+                name="Authentication, RBAC & Audit Logs",
+                phase=1,
+                status="planned",
+                summary="Argon2id accounts, HttpOnly sessions, admin MFA, and role enforcement.",
+            ),
+            ModuleStatusItem(
+                key="ingestion",
+                name="Admin Document Ingestion & Review Queue",
+                phase=2,
+                status="planned",
+                summary="SHA-256 dedup, extraction/OCR confidence check, and human approval gate.",
+            ),
+            ModuleStatusItem(
+                key="constitution_acts",
+                name="Constitution & Versioned Acts Library",
+                phase=3,
+                status="planned",
+                summary="Date-aware legislation lookup including BNS/BNSS/BSA 1 July 2024 rules.",
+            ),
+            ModuleStatusItem(
+                key="judgments",
+                name="Judgments & Precedent Treatment Explorer",
+                phase=4,
+                status="planned",
+                summary=(
+                    "Resumable Supreme Court importer, paragraph links, and verified treatment."
+                ),
+            ),
+            ModuleStatusItem(
+                key="rag_assistant",
+                name="Hybrid Legal RAG & Verified AI Assistant",
+                phase=6,
+                status="planned",
+                summary="Self-hosted open-weight inference with strict citation verification.",
+            ),
+            ModuleStatusItem(
+                key="books",
+                name="Licensed Books & Academic Library",
+                phase=7,
+                status="planned",
+                summary="Permission-gated secondary commentaries ranked below primary law.",
+            ),
+            ModuleStatusItem(
+                key="case_intelligence",
+                name="Private Case Intelligence & PDF Reports",
+                phase=8,
+                status="planned",
+                summary="Owner-isolated workspaces, adverse cases, rule-based penalty, PDFs.",
+            ),
+        ],
+        disclosures=[
+            "BharatLaw AI is a legal information and research-support tool, not legal advice.",
+            "No win percentages or outcome guarantees are generated.",
+            "Online edition processes queries and uploaded files on operator-controlled servers "
+            "(never external commercial LLM APIs).",
+            "Only administrator-approved primary and licensed secondary records enter search.",
+        ],
+    )
