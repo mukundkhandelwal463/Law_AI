@@ -12,6 +12,8 @@ import { AdminPage } from "../pages/AdminPage";
 import { AdminReviewDetailPage } from "../pages/AdminReviewDetailPage";
 import { AssistantPage } from "../pages/AssistantPage";
 import { BooksLibraryPage } from "../pages/BooksLibraryPage";
+import { CasesPage } from "../pages/CasesPage";
+import { CaseWorkspacePage } from "../pages/CaseWorkspacePage";
 import { ConstitutionPage } from "../pages/ConstitutionPage";
 import { DashboardPage } from "../pages/DashboardPage";
 import { ForgotPasswordPage } from "../pages/ForgotPasswordPage";
@@ -61,6 +63,8 @@ export function App({ queryClient }: AppProps) {
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/cases" element={<CasesPage />} />
+              <Route path="/cases/:caseId" element={<CaseWorkspacePage />} />
               <Route path="/admin" element={<AdminPage />} />
               <Route path="/admin/ingestion" element={<AdminIngestionPage />} />
               <Route path="/admin/legislation" element={<AdminLegislationPage />} />

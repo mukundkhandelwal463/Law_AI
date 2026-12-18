@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { KeyRound, MessageSquare, Search, ShieldCheck, UserCheck } from "lucide-react";
+import { KeyRound, Lock, MessageSquare, Search, ShieldCheck, UserCheck } from "lucide-react";
 import { Link, Navigate } from "react-router-dom";
 import {
   ApiClientError,
@@ -70,8 +70,15 @@ export function DashboardPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <Link
-            to="/assistant"
+            to="/cases"
             className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-3 py-1.5 font-semibold text-navy-950 hover:bg-gold-400"
+          >
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            My Cases
+          </Link>
+          <Link
+            to="/assistant"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-gold-400 px-3 py-1.5 font-semibold text-gold-300 hover:bg-navy-800"
           >
             <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
             AI Legal Assistant

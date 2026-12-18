@@ -766,6 +766,133 @@ export const PaginatedAcademicSchema = z.object({
   page_size: z.number(),
 });
 
+export const CasePartySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  role: z.string(),
+  notes: z.string().nullable(),
+});
+
+export const CaseDocumentSchema = z.object({
+  id: z.string(),
+  case_id: z.string(),
+  case_doc_type: z.string(),
+  title: z.string(),
+  original_filename: z.string(),
+  mime_type: z.string(),
+  file_size_bytes: z.number(),
+  page_count: z.number().nullable(),
+  ocr_used: z.boolean(),
+  ocr_confidence: z.number().nullable(),
+  extraction_warnings: z.array(z.string()).nullable(),
+  document_date: z.string().nullable(),
+  source_label: z.string().nullable(),
+  created_at: z.string(),
+});
+
+export const CaseFactSchema = z.object({
+  id: z.string(),
+  case_id: z.string(),
+  source_document_id: z.string().nullable(),
+  page_number: z.number().nullable(),
+  fact_category: z.string(),
+  fact_text: z.string(),
+  source_quote: z.string().nullable(),
+  verified_by_user: z.boolean(),
+  user_note: z.string().nullable(),
+});
+
+export const CaseIssueSchema = z.object({
+  id: z.string(),
+  case_id: z.string(),
+  source_document_id: z.string().nullable(),
+  issue_type: z.string(),
+  title: z.string(),
+  description: z.string(),
+  applicable_provisions: z.array(z.string()).nullable(),
+  missing_facts: z.array(z.string()).nullable(),
+  severity: z.string(),
+});
+
+export const CaseEventSchema = z.object({
+  id: z.string(),
+  case_id: z.string(),
+  source_document_id: z.string().nullable(),
+  page_number: z.number().nullable(),
+  event_date: z.string().nullable(),
+  date_label: z.string(),
+  event_type: z.string(),
+  title: z.string(),
+  description: z.string(),
+  verification_status: z.string(),
+});
+
+export const CaseEvidenceSchema = z.object({
+  id: z.string(),
+  case_id: z.string(),
+  case_document_id: z.string().nullable(),
+  title: z.string(),
+  evidence_type: z.string(),
+  document_date: z.string().nullable(),
+  source_party: z.string().nullable(),
+  relevant_pages: z.string().nullable(),
+  legal_issue_supported: z.string().nullable(),
+  evidence_status: z.string(),
+  notes: z.string().nullable(),
+});
+
+export const CaseAnalysisSchema = z.object({
+  id: z.string(),
+  case_id: z.string(),
+  status: z.string(),
+  criminal_regime: z.string().nullable(),
+  applicable_codes_json: z.array(z.string()).nullable(),
+  claims_json: z.array(z.string()).nullable(),
+  defences_json: z.array(z.string()).nullable(),
+  relief_requested_json: z.array(z.string()).nullable(),
+  missing_information_json: z.array(z.string()).nullable(),
+  summary_text: z.string(),
+  analysis_warnings_json: z.array(z.string()).nullable(),
+  created_at: z.string(),
+});
+
+export const CaseSummarySchema = z.object({
+  id: z.string(),
+  owner_id: z.string(),
+  title: z.string(),
+  category: z.string(),
+  user_role: z.string(),
+  court_name: z.string().nullable(),
+  state: z.string().nullable(),
+  case_number: z.string().nullable(),
+  current_stage: z.string().nullable(),
+  incident_date: z.string().nullable(),
+  filing_date: z.string().nullable(),
+  summary: z.string().nullable(),
+  relief_sought: z.string().nullable(),
+  status: z.string(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export const PaginatedCasesSchema = z.object({
+  items: z.array(CaseSummarySchema),
+  total: z.number(),
+  page: z.number(),
+  page_size: z.number(),
+});
+
+export const CaseDetailSchema = z.object({
+  case: CaseSummarySchema,
+  parties: z.array(CasePartySchema),
+  documents: z.array(CaseDocumentSchema),
+  facts: z.array(CaseFactSchema),
+  issues: z.array(CaseIssueSchema),
+  events: z.array(CaseEventSchema),
+  evidence: z.array(CaseEvidenceSchema),
+  latest_analysis: CaseAnalysisSchema.nullable(),
+});
+
 export const ErrorEnvelopeSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -835,6 +962,15 @@ export type BookDetailResponse = z.infer<typeof BookDetailSchema>;
 export type BookPublishResponse = z.infer<typeof BookPublishResponseSchema>;
 export type AcademicPublicationItem = z.infer<typeof AcademicPublicationSchema>;
 export type PaginatedAcademicResponse = z.infer<typeof PaginatedAcademicSchema>;
+export type CaseDocumentItem = z.infer<typeof CaseDocumentSchema>;
+export type CaseFactItem = z.infer<typeof CaseFactSchema>;
+export type CaseIssueItem = z.infer<typeof CaseIssueSchema>;
+export type CaseEventItem = z.infer<typeof CaseEventSchema>;
+export type CaseEvidenceItem = z.infer<typeof CaseEvidenceSchema>;
+export type CaseAnalysisItem = z.infer<typeof CaseAnalysisSchema>;
+export type CaseSummary = z.infer<typeof CaseSummarySchema>;
+export type PaginatedCasesResponse = z.infer<typeof PaginatedCasesSchema>;
+export type CaseDetailResponse = z.infer<typeof CaseDetailSchema>;
 
 let inMemoryCsrfToken: string | null = null;
 
@@ -1666,5 +1802,80 @@ export function adminCreateAcademicPublication(
   return requestJson("/admin/academic-publications", AcademicPublicationSchema, {
     method: "POST",
     body: formData,
+  });
+}
+
+export function fetchMyCases(page = 1, pageSize = 20): Promise<PaginatedCasesResponse> {
+  return requestJson(`/cases?page=${page}&page_size=${pageSize}`, PaginatedCasesSchema);
+}
+
+export function createPrivateCase(payload: {
+  title: string;
+  category: string;
+  user_role: string;
+  court_name?: string;
+  state?: string;
+  case_number?: string;
+  current_stage?: string;
+  incident_date?: string;
+  summary?: string;
+  relief_sought?: string;
+  opposing_party?: string;
+}): Promise<CaseDetailResponse> {
+  return requestJson("/cases", CaseDetailSchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function fetchCaseDetail(caseId: string): Promise<CaseDetailResponse> {
+  return requestJson(`/cases/${caseId}`, CaseDetailSchema);
+}
+
+export function uploadPrivateCaseDocument(
+  caseId: string,
+  formData: FormData
+): Promise<CaseDocumentItem> {
+  return requestJson(`/cases/${caseId}/documents`, CaseDocumentSchema, {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function getPrivateCaseDocumentOriginalUrl(caseId: string, documentId: string): string {
+  return `${API_BASE}/cases/${caseId}/documents/${documentId}/original`;
+}
+
+export function runPrivateCaseAnalysis(caseId: string): Promise<CaseDetailResponse> {
+  return requestJson(`/cases/${caseId}/analyse`, CaseDetailSchema, {
+    method: "POST",
+  });
+}
+
+export function updatePrivateCaseFact(
+  caseId: string,
+  factId: string,
+  payload: { fact_category?: string; fact_text?: string; verified_by_user?: boolean; user_note?: string }
+): Promise<CaseFactItem> {
+  return requestJson(`/cases/${caseId}/facts/${factId}`, CaseFactSchema, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export function updatePrivateCaseEvent(
+  caseId: string,
+  eventId: string,
+  payload: { verification_status?: string }
+): Promise<CaseEventItem> {
+  return requestJson(`/cases/${caseId}/events/${eventId}`, CaseEventSchema, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export function deletePrivateCase(caseId: string): Promise<MessageResponse> {
+  return requestJson(`/cases/${caseId}`, MessageResponseSchema, {
+    method: "DELETE",
   });
 }

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import docx
 import pdfplumber
 import pypdfium2 as pdfium
+from PIL import Image
 
 from app.ingestion.ocr import OCREngine, TesseractOCREngine
 
@@ -44,6 +45,13 @@ def extract_document_content(
         return _extract_docx(data)
     if mime_type == "text/plain":
         return _extract_txt(data)
+    if mime_type in ("image/png", "image/jpeg"):
+        return _extract_image(
+            data=data,
+            language=language,
+            ocr_confidence_threshold=ocr_confidence_threshold,
+            ocr_engine=ocr_engine or TesseractOCREngine(),
+        )
     return ExtractionResult(
         text="",
         page_count=0,
@@ -170,4 +178,38 @@ def _extract_txt(data: bytes) -> ExtractionResult:
         ocr_confidence=None,
         warnings=warnings,
         needs_ocr_review=not bool(text),
+    )
+
+
+def _extract_image(
+    *,
+    data: bytes,
+    language: str,
+    ocr_confidence_threshold: float,
+    ocr_engine: OCREngine,
+) -> ExtractionResult:
+    warnings: list[str] = []
+    with Image.open(io.BytesIO(data)) as img:
+        rgb_img = img.convert("RGB")
+        ocr_res = ocr_engine.ocr_image(rgb_img, language=language)
+
+    if ocr_res.warning:
+        warnings.append(ocr_res.warning)
+    cleaned = ocr_res.text.strip()
+    conf = ocr_res.confidence if ocr_res.confidence is not None else 0.0
+    needs_review = False
+    if not cleaned:
+        warnings.append("empty_ocr_text")
+        needs_review = True
+    if conf < ocr_confidence_threshold:
+        warnings.append(f"low_ocr_confidence ({conf:.1f}% < {ocr_confidence_threshold:.1f}%)")
+        needs_review = True
+
+    return ExtractionResult(
+        text=f"[Page 1 · OCR]\n{cleaned}".strip() if cleaned else "",
+        page_count=1,
+        ocr_used=True,
+        ocr_confidence=conf,
+        warnings=warnings,
+        needs_ocr_review=needs_review,
     )

@@ -283,11 +283,18 @@ def get_system_status(
                 summary="Permission-gated secondary commentaries ranked below primary law.",
             ),
             ModuleStatusItem(
-                key="case_intelligence",
-                name="Private Case Intelligence & PDF Reports",
+                key="private_cases",
+                name="Private Case Workspace & Fact Extraction",
                 phase=8,
+                status="active",
+                summary="Owner-isolated (+RLS) document intake, chronology, and evidence tracking.",
+            ),
+            ModuleStatusItem(
+                key="case_intelligence",
+                name="Similar Cases, Strategy & PDF Reports",
+                phase=9,
                 status="planned",
-                summary="Owner-isolated workspaces, adverse cases, rule-based penalty, PDFs.",
+                summary="Adverse precedents, multi-option strategy, penalty rules, and PDFs.",
             ),
         ],
         disclosures=[

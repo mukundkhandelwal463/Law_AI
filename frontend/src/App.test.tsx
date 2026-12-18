@@ -975,4 +975,138 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       expect(screen.getByText(/Metadata Only \(Licence Required\)/i)).toBeInTheDocument();
     });
   });
+
+  it("renders private case workspace epistemic facts, chronology, and evidence status on /cases/:caseId", async () => {
+    window.history.pushState({}, "", "/cases/55555555-5555-5555-5555-555555555555");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: {
+                id: "11111111-1111-1111-1111-111111111111",
+                email: "litigant@example.com",
+                full_name: "Fictional Litigant",
+                role: "user",
+                status: "active",
+                mfa_enabled: false,
+                email_verified_at: "2026-12-18T10:00:00Z",
+                created_at: "2026-12-18T09:00:00Z",
+              },
+              csrf_token: "csrf-123",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/cases/55555555-5555-5555-5555-555555555555")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              case: {
+                id: "55555555-5555-5555-5555-555555555555",
+                owner_id: "11111111-1111-1111-1111-111111111111",
+                title: "Fictional Private Writ Workspace",
+                category: "criminal",
+                user_role: "petitioner",
+                court_name: "High Court",
+                state: "Maharashtra",
+                case_number: null,
+                current_stage: "Bail",
+                incident_date: "2024-08-10",
+                filing_date: null,
+                summary: "Summary",
+                relief_sought: "Bail",
+                status: "active",
+                created_at: "2026-12-18T10:00:00Z",
+                updated_at: "2026-12-18T10:00:00Z",
+              },
+              parties: [],
+              documents: [],
+              facts: [
+                {
+                  id: "f1",
+                  case_id: "55555555-5555-5555-5555-555555555555",
+                  source_document_id: null,
+                  page_number: 2,
+                  fact_category: "court_found",
+                  fact_text: "Court found that statutory notice was issued.",
+                  source_quote: null,
+                  verified_by_user: false,
+                  user_note: null,
+                },
+                {
+                  id: "f2",
+                  case_id: "55555555-5555-5555-5555-555555555555",
+                  source_document_id: null,
+                  page_number: 1,
+                  fact_category: "user_alleged",
+                  fact_text: "Petitioner alleges delayed registration.",
+                  source_quote: null,
+                  verified_by_user: true,
+                  user_note: null,
+                },
+              ],
+              issues: [],
+              events: [
+                {
+                  id: "e1",
+                  case_id: "55555555-5555-5555-5555-555555555555",
+                  source_document_id: null,
+                  page_number: 1,
+                  event_date: "2024-08-10",
+                  date_label: "2024-08-10",
+                  event_type: "incident",
+                  title: "Recorded Incident Date",
+                  description: "Intake record",
+                  verification_status: "confirmed",
+                },
+              ],
+              evidence: [
+                {
+                  id: "ev1",
+                  case_id: "55555555-5555-5555-5555-555555555555",
+                  case_document_id: null,
+                  title: "Copy of FIR",
+                  evidence_type: "fir",
+                  document_date: null,
+                  source_party: null,
+                  relevant_pages: null,
+                  legal_issue_supported: null,
+                  evidence_status: "missing",
+                  notes: "Upload FIR copy.",
+                },
+              ],
+              latest_analysis: {
+                id: "a1",
+                case_id: "55555555-5555-5555-5555-555555555555",
+                status: "completed",
+                criminal_regime: "new_codes",
+                applicable_codes_json: ["Bharatiya Nyaya Sanhita, 2023 (BNS)"],
+                claims_json: [],
+                defences_json: [],
+                relief_requested_json: [],
+                missing_information_json: ["FIR copy missing"],
+                summary_text: "Structured analysis complete.",
+                analysis_warnings_json: [],
+                created_at: "2026-12-18T10:00:00Z",
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Fictional Private Writ Workspace")).toBeInTheDocument();
+      expect(screen.getByText(/Bharatiya Nyaya Sanhita, 2023/i)).toBeInTheDocument();
+      expect(screen.getByText(/Court found that statutory notice was issued/i)).toBeInTheDocument();
+      expect(screen.getByText(/Copy of FIR/i)).toBeInTheDocument();
+    });
+  });
 });

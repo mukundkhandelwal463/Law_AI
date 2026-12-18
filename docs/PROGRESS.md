@@ -1,8 +1,8 @@
 # BharatLaw AI — Build Progress
 
 ## Current Status
-- **Active Phase:** Phase 8 — Private Case Workspace (Awaiting Approval)
-- **Last Verified Phase:** Phase 7 — Books & Research Library
+- **Active Phase:** Phase 9 — Similar Cases, Strategy & Exposure (Awaiting Approval)
+- **Last Verified Phase:** Phase 8 — Private Case Workspace
 
 ## Phase Tracker
 - [x] **Phase 0: Foundation** — Monorepo, `.agents/rules/bharatlaw.md`, `docs/SPEC.md`, Docker Compose, FastAPI `/api/v1/health` & `/ready`, React+TS shell, Alembic baseline, CI, README.
@@ -13,7 +13,7 @@
 - [x] **Phase 5: Hybrid Retrieval & Benchmark** — `chunks` table + Alembic 0006; structure-aware chunker (Constitution articles, oversized Act sections repeating headings, 500–800 token judgment paragraph groups preserving `para_from..para_to`); `EmbeddingProvider` (`BGE-M3` HTTP + deterministic En/Hi fallback), `VectorStore` (`QdrantVectorStore` + `InMemoryVectorStore`), `SqlKeywordSearch` (PostgreSQL FTS + SQLite lexical scoring), and `RerankProvider`; query understanding (En/Hi detection, Article/Section/citation/date extraction, BNS/IPC 1 July 2024 warning); RRF hybrid retrieval with primary-before-secondary priority and status/date guards; `POST /api/v1/legal/search`, `/admin/documents/{id}/reindex`, `/admin/rag/benchmark`, CLI `run-retrieval-benchmark`; `eval/benchmark/retrieval_eval_v1.json`; `/research` UI and Admin Benchmark Runner.
 - [x] **Phase 6: Legal AI Assistant** — `chat_sessions` & `chat_messages` (`0007_chat_sessions_messages`); self-hosted `OpenWeightHTTPProvider` (vLLM, Ollama, `llama.cpp` with private-host validation & timeout guard) + `LocalGroundedSynthesisLLMProvider`; hardened prompt assembly (`PROMPT_VERSION = "bharatlaw-legal-qa-v1.0"`) isolating `<UNTRUSTED_SOURCE_TEXT>` context; strict post-generation citation/quote/inline-case verifier forcing abstention on insufficient authority; `POST /api/v1/legal/ask`, `POST /api/v1/legal/ask/stream` (SSE), and owner-isolated `/api/v1/chat/sessions*`; `/assistant` frontend chat UI & conversation history.
 - [x] **Phase 7: Books & Research Library** — `books`, `book_editions`, `book_licences`, `book_chapters`, and `academic_publications` tables (`0008_books_licences_academic`); server-side copyright licence/proof upload gate keeping unpermitted works `metadata_only` (`403` on ingest/publish); chapter- & page-aware parser (`parser.py`) & secondary-only RAG chunker hooks; `GET /api/v1/books`, `/books/{id}`, `POST /books/search`, `GET /academic-publications`, and admin `/admin/books*` governance routes; `/books` & `/admin/books` frontend pages.
-- [ ] **Phase 8: Private Case Workspace**
+- [x] **Phase 8: Private Case Workspace** — `cases`, `case_parties`, `case_documents`, `case_facts`, `case_issues`, `case_events`, `case_evidence`, and `analyses` (`0009_private_case_workspaces` with PostgreSQL Row-Level Security policies); strict `owner_id` filtering and per-owner `private/cases/{owner_id}/{case_id}` storage; multi-format intake (PDF/DOCX/TXT/PNG/JPG OCR); deterministic case-understanding engine separating `user_alleged`, `document_established`, `court_found`, and `disputed` facts, chronology verification states, evidence gaps, and 1 July 2024 BNS/IPC regime checks; owner PATCH edits & cascade delete; `/cases` & `/cases/:caseId` UI.
 - [ ] **Phase 9: Similar Cases, Strategy & Exposure**
 - [ ] **Phase 10: PDF Report Generation**
 - [ ] **Phase 11: Security Hardening, Backups & Launch Readiness**
@@ -28,4 +28,5 @@
 - **2026-12-18**: Completed Phase 4 Judgments (`ruff`, `mypy` 51 files, `pytest` 26/26 including 20-record SC PDF parity & idempotent rerun, `eslint`, `tsc`, `vitest` 9/9, `vite build` all passed; Alembic 0001–0005 upgrade/downgrade verified).
 - **2026-12-18**: Completed Phase 5 Hybrid Retrieval & Benchmark (`ruff`, `mypy` 64 files, `pytest` 30/30, `eslint`, `tsc`, `vitest` 10/10, `vite build` all passed; Alembic 0001–0006 upgrade/downgrade verified).
 - **2026-12-18**: Completed Phase 6 Legal AI Assistant (`ruff`, `mypy` 72 files, `pytest` 34/34, `eslint`, `tsc`, `vitest` 11/11, `vite build` all passed; Alembic 0001–0007 upgrade/downgrade verified).
-- **2026-12-18**: Completed Phase 7 Books & Research Library (`ruff`, `mypy` 77 files, `pytest` 36/36, `eslint`, `tsc`, `vitest` 12/12, `vite build` all passed; Alembic 0001–0008 upgrade/downgrade verified).
+- **2026-12-18**: Completed Phase 7 Books & Research Library (`ruff`, `mypy` 78 files, `pytest` 36/36, `eslint`, `tsc`, `vitest` 12/12, `vite build` all passed; Alembic 0001–0008 upgrade/downgrade verified).
+- **2026-12-18**: Completed Phase 8 Private Case Workspace (`ruff`, `mypy` 84 files, `pytest` 38/38 including strict 403 IDOR, PNG OCR & public isolation tests, `eslint`, `tsc`, `vitest` 13/13, `vite build` all passed; Alembic 0001–0009 upgrade/downgrade + RLS policies verified).

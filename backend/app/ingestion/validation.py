@@ -8,12 +8,20 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 
+from PIL import Image, UnidentifiedImageError
+
 from app.core.errors import AppError
 
 ALLOWED_EXTENSIONS: dict[str, str] = {
     ".pdf": "application/pdf",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".txt": "text/plain",
+}
+
+ALLOWED_IMAGE_EXTENSIONS: dict[str, str] = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
 }
 
 EICAR_TEST_SIGNATURE = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
@@ -65,6 +73,7 @@ def validate_upload_bytes(
     filename: str,
     data: bytes,
     max_bytes: int,
+    allow_images: bool = False,
     scanner: MalwareScanner | None = None,
 ) -> ValidatedUpload:
     """Validate upload extension, size, magic bytes, and malware scan."""
@@ -83,14 +92,18 @@ def validate_upload_bytes(
 
     safe_name = sanitize_filename(filename)
     ext = Path(safe_name).suffix.lower()
-    if ext not in ALLOWED_EXTENSIONS:
+    allowed_map = (
+        {**ALLOWED_EXTENSIONS, **ALLOWED_IMAGE_EXTENSIONS} if allow_images else ALLOWED_EXTENSIONS
+    )
+    if ext not in allowed_map:
+        allowed_desc = "PDF, DOCX, TXT, PNG, or JPG" if allow_images else "PDF, DOCX, and TXT"
         raise AppError(
             code="unsupported_file_type",
-            message="Only PDF, DOCX, and TXT files are supported in ingestion.",
+            message=f"Only {allowed_desc} files are supported.",
             status_code=400,
         )
 
-    mime_type = ALLOWED_EXTENSIONS[ext]
+    mime_type = allowed_map[ext]
     if ext == ".pdf":
         if not data.lstrip().startswith(b"%PDF-"):
             raise AppError(
@@ -132,6 +145,28 @@ def validate_upload_bytes(
             raise AppError(
                 code="invalid_text_encoding",
                 message="Text file must be valid UTF-8 encoded text.",
+                status_code=400,
+            ) from exc
+    elif ext in ALLOWED_IMAGE_EXTENSIONS:
+        if ext == ".png" and not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise AppError(
+                code="invalid_image_header",
+                message="File extension is .png but content lacks a valid PNG signature.",
+                status_code=400,
+            )
+        if ext in (".jpg", ".jpeg") and not data.startswith(b"\xff\xd8\xff"):
+            raise AppError(
+                code="invalid_image_header",
+                message="File extension is JPG but content lacks a valid JPEG signature.",
+                status_code=400,
+            )
+        try:
+            with Image.open(io.BytesIO(data)) as img:
+                img.verify()
+        except (UnidentifiedImageError, OSError) as exc:
+            raise AppError(
+                code="corrupt_image_file",
+                message="Uploaded image could not be verified.",
                 status_code=400,
             ) from exc
 

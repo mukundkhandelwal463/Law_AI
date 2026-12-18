@@ -76,6 +76,18 @@ export function Layout({ children }: LayoutProps) {
             {user ? (
               <>
                 <NavLink
+                  to="/cases"
+                  className={({ isActive }) =>
+                    `rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                      isActive
+                        ? "bg-navy-800 text-gold-400 ring-1 ring-gold-500/40"
+                        : "text-slate-200 hover:bg-navy-800 hover:text-white"
+                    }`
+                  }
+                >
+                  My Cases
+                </NavLink>
+                <NavLink
                   to="/dashboard"
                   className={({ isActive }) =>
                     `rounded-md px-3 py-2 text-sm font-medium transition-colors ${
@@ -153,7 +165,7 @@ export function Layout({ children }: LayoutProps) {
       <footer className="border-t border-slate-200 bg-white px-6 py-6 text-xs text-slate-600">
         <div className="mx-auto flex max-w-6xl flex-col justify-between gap-2 sm:flex-row sm:items-center">
           <p>
-            BharatLaw AI · Phase 7 Books &amp; Research Library Active · Self-Hosted Open-Weight Architecture
+            BharatLaw AI · Phase 8 Private Case Workspaces Active · Self-Hosted Open-Weight Architecture
           </p>
           <div className="flex gap-4">
             <Link to="/status" className="hover:text-navy-900 hover:underline">
