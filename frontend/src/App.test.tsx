@@ -1371,4 +1371,156 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       );
     });
   });
+
+  it("Phase 11 dashboard renders DPDP inventory, triggers export, and supports guarded erasure", async () => {
+    window.history.pushState({}, "", "/dashboard");
+    let erased = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me") && init?.method === "DELETE") {
+        erased = true;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              message: "Account and all associated private workspaces, files, and chats permanently erased.",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/auth/me")) {
+        if (erased) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ code: "unauthorized", message: "Signed out", request_id: "r1" }),
+              { status: 401, headers: { "Content-Type": "application/json" } }
+            )
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: {
+                id: "11111111-1111-1111-1111-111111111111",
+                email: "dpdp.ui@example.com",
+                full_name: "DPDP User",
+                role: "user",
+                status: "active",
+                mfa_enabled: false,
+                email_verified_at: "2026-12-18T10:00:00Z",
+                created_at: "2026-12-18T09:00:00Z",
+              },
+              csrf_token: "csrf-789",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/auth/me/privacy-summary")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user_id: "11111111-1111-1111-1111-111111111111",
+              email: "dpdp.ui@example.com",
+              online_notice_accepted_at: "2026-12-18T09:00:00Z",
+              cases_count: 2,
+              case_documents_count: 4,
+              case_reports_count: 1,
+              chat_sessions_count: 3,
+              chat_messages_count: 6,
+              audit_events_count: 8,
+              retention_policy_summary: "Owner isolated",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/auth/me/export")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              exported_at: "2026-12-18T18:00:00Z",
+              schema_version: "1.0",
+              account: {
+                id: "11111111-1111-1111-1111-111111111111",
+                email: "dpdp.ui@example.com",
+                full_name: "DPDP User",
+                role: "user",
+                status: "active",
+                mfa_enabled: false,
+                email_verified_at: "2026-12-18T10:00:00Z",
+                created_at: "2026-12-18T09:00:00Z",
+              },
+              online_notice_accepted_at: "2026-12-18T09:00:00Z",
+              privacy_summary: {
+                user_id: "11111111-1111-1111-1111-111111111111",
+                email: "dpdp.ui@example.com",
+                online_notice_accepted_at: "2026-12-18T09:00:00Z",
+                cases_count: 2,
+                case_documents_count: 4,
+                case_reports_count: 1,
+                chat_sessions_count: 3,
+                chat_messages_count: 6,
+                audit_events_count: 8,
+                retention_policy_summary: "Owner isolated",
+              },
+              cases: [{ id: "c1", title: "DPDP Case 1" }],
+              chat_sessions: [],
+              disclosures: ["Credentials excluded"],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/system/status")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              app: "BharatLaw AI",
+              version: "0.1.0",
+              edition: "online",
+              offline_ready_architecture: true,
+              llm_mode: "self-hosted",
+              corpus_counts: {
+                constitution_articles: 0,
+                legislation_acts: 0,
+                judgments: 0,
+                books: 0,
+              },
+              modules: [],
+              disclosures: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/DPDP Data Privacy, Portability Export/i)).toBeInTheDocument();
+      expect(screen.getByText(/Uploaded Case Files:/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Download My Data \(DPDP Export\)/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/DPDP export ready \(1 private cases/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Erase Account & Data/i }));
+    fireEvent.change(screen.getByLabelText(/Confirm Current Password/i), {
+      target: { value: "CitizenStrongPass123" },
+    });
+    fireEvent.change(screen.getByLabelText(/ERASE MY DATA/i), {
+      target: { value: "ERASE MY DATA" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Confirm Permanent Erasure/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /Sign In/i })).toBeInTheDocument();
+    });
+  });
 });

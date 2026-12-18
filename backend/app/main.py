@@ -1,5 +1,6 @@
 """FastAPI application entrypoint for BharatLaw AI."""
 
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -11,6 +12,11 @@ from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
+from app.core.metrics import (
+    extract_route_template,
+    record_http_metric,
+    render_prometheus_metrics,
+)
 
 
 @asynccontextmanager
@@ -42,15 +48,44 @@ def create_app() -> FastAPI:
     )
 
     @application.middleware("http")
-    async def attach_request_id(
+    async def attach_security_headers_and_metrics(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
+        started = time.perf_counter()
         req_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
         request.state.request_id = req_id
         response = await call_next(request)
+        duration = time.perf_counter() - started
+
         response.headers["X-Request-ID"] = req_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
+        if request.url.path.startswith(
+            f"{settings.API_V1_PREFIX}/auth"
+        ) or request.url.path.startswith(f"{settings.API_V1_PREFIX}/cases"):
+            response.headers.setdefault("Cache-Control", "no-store")
+        if settings.APP_ENV in ("staging", "production"):
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+
+        record_http_metric(
+            method=request.method,
+            route_template=extract_route_template(request),
+            status_code=response.status_code,
+            duration_seconds=duration,
+        )
         return response
+
+    @application.get("/metrics", include_in_schema=False)
+    def prometheus_metrics() -> Response:
+        payload, media_type = render_prometheus_metrics()
+        return Response(content=payload, media_type=media_type)
 
     register_exception_handlers(application)
     application.include_router(api_router, prefix=settings.API_V1_PREFIX)

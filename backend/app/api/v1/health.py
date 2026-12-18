@@ -309,8 +309,15 @@ def get_system_status(
                 key="security_launch",
                 name="Security Hardening, Backups & DPDP",
                 phase=11,
+                status="active",
+                summary="HTTP security headers, Prometheus metrics, backup/restore & DPDP flows.",
+            ),
+            ModuleStatusItem(
+                key="source_updates",
+                name="Automated Source Updates & Signed Packages",
+                phase=12,
                 status="planned",
-                summary="CSP headers, rate limits, encrypted backup runbook & OWASP checks.",
+                summary="Scheduled approved-source polling and Ed25519 signed update packages.",
             ),
         ],
         disclosures=[

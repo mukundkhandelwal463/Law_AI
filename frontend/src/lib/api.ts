@@ -982,6 +982,30 @@ export const CaseReportSchema = z.object({
   updated_at: z.string(),
 });
 
+export const DpdpPrivacySummarySchema = z.object({
+  user_id: z.string(),
+  email: z.string(),
+  online_notice_accepted_at: z.string().nullable(),
+  cases_count: z.number(),
+  case_documents_count: z.number(),
+  case_reports_count: z.number(),
+  chat_sessions_count: z.number(),
+  chat_messages_count: z.number(),
+  audit_events_count: z.number(),
+  retention_policy_summary: z.string(),
+});
+
+export const DpdpExportSchema = z.object({
+  exported_at: z.string(),
+  schema_version: z.string(),
+  account: UserPublicSchema,
+  online_notice_accepted_at: z.string().nullable(),
+  privacy_summary: DpdpPrivacySummarySchema,
+  cases: z.array(z.record(z.string(), z.unknown())),
+  chat_sessions: z.array(z.record(z.string(), z.unknown())),
+  disclosures: z.array(z.string()),
+});
+
 export const ErrorEnvelopeSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -1067,6 +1091,8 @@ export type CaseStrategyReportResponse = z.infer<typeof CaseStrategyReportSchema
 export type CaseExposureReportResponse = z.infer<typeof CaseExposureReportSchema>;
 export type ReportType = z.infer<typeof ReportTypeSchema>;
 export type CaseReportItem = z.infer<typeof CaseReportSchema>;
+export type DpdpPrivacySummaryResponse = z.infer<typeof DpdpPrivacySummarySchema>;
+export type DpdpExportResponse = z.infer<typeof DpdpExportSchema>;
 
 let inMemoryCsrfToken: string | null = null;
 
@@ -2024,4 +2050,22 @@ export function fetchCaseReports(caseId: string): Promise<CaseReportItem[]> {
 
 export function getCaseReportDownloadUrl(caseId: string, reportId: string): string {
   return `${API_BASE}/cases/${caseId}/reports/${reportId}/download`;
+}
+
+export function fetchDpdpPrivacySummary(): Promise<DpdpPrivacySummaryResponse> {
+  return requestJson("/auth/me/privacy-summary", DpdpPrivacySummarySchema);
+}
+
+export function exportMyDpdpData(): Promise<DpdpExportResponse> {
+  return requestJson("/auth/me/export", DpdpExportSchema);
+}
+
+export function eraseMyDpdpAccount(payload: {
+  password: string;
+  confirm_phrase: string;
+}): Promise<MessageResponse> {
+  return requestJson("/auth/me", MessageResponseSchema, {
+    method: "DELETE",
+    body: payload,
+  });
 }

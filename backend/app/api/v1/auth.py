@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.audit import record_audit_log
 from app.auth.dependencies import AuthContext, get_auth_context
+from app.auth.dpdp import build_dpdp_export, build_privacy_summary, erase_user_account
 from app.auth.email_service import EmailAdapter, OutgoingEmail, get_email_adapter
 from app.auth.models import (
     SELF_ASSIGNABLE_ROLES,
@@ -30,11 +31,16 @@ from app.auth.security import (
     verify_password,
     verify_totp_code,
 )
+from app.core.adapters import ObjectStorage
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.db.session import get_db
+from app.ingestion.service import get_object_storage
 from app.schemas.auth import (
     AuthSessionResponse,
+    DpdpEraseRequest,
+    DpdpExportResponse,
+    DpdpPrivacySummaryResponse,
     ForgotPasswordRequest,
     LoginRequest,
     MessageResponse,
@@ -567,3 +573,70 @@ def mfa_verify(
     )
     db.commit()
     return MessageResponse(message="Multi-factor authentication enabled.")
+
+
+@router.get(
+    "/me/privacy-summary",
+    response_model=DpdpPrivacySummaryResponse,
+    summary="View DPDP personal and private case workspace data inventory",
+)
+def dpdp_privacy_summary(
+    db: Annotated[Session, Depends(get_db)],
+    auth: Annotated[AuthContext, Depends(get_auth_context)],
+) -> DpdpPrivacySummaryResponse:
+    """Return owner-isolated data inventory and notice acceptance timestamp."""
+    return build_privacy_summary(db, user=auth.user)
+
+
+@router.get(
+    "/me/export",
+    response_model=DpdpExportResponse,
+    summary="Download DPDP portability export of personal account and private case data",
+)
+def dpdp_data_export(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    auth: Annotated[AuthContext, Depends(get_auth_context)],
+) -> Response:
+    """Export authenticated user's profile, cases, reports & chats (never credentials/secrets)."""
+    payload = build_dpdp_export(db, user=auth.user, request_id=_request_id(request))
+    return Response(
+        content=payload.model_dump_json(indent=2),
+        media_type="application/json",
+        headers={
+            "Content-Disposition": 'attachment; filename="bharatlaw-dpdp-export.json"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.delete(
+    "/me",
+    response_model=MessageResponse,
+    summary="Permanently erase account, private case workspaces, files & sessions (DPDP)",
+)
+def dpdp_erase_account(
+    payload: DpdpEraseRequest,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    auth: Annotated[AuthContext, Depends(get_auth_context)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    storage: Annotated[ObjectStorage, Depends(get_object_storage)],
+) -> MessageResponse:
+    """Verify credentials & erase user account, owned DB rows, and private storage artifacts."""
+    erase_user_account(
+        db,
+        user=auth.user,
+        password=payload.password,
+        confirm_phrase=payload.confirm_phrase,
+        storage=storage,
+        request_id=_request_id(request),
+    )
+    _clear_auth_cookies(response, settings)
+    return MessageResponse(
+        message=(
+            "Account and all associated private workspaces, files, and chats permanently erased."
+        )
+    )

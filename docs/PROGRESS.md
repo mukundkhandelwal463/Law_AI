@@ -1,8 +1,8 @@
 # BharatLaw AI — Build Progress
 
 ## Current Status
-- **Active Phase:** Phase 11 — Security Hardening, Backups & Launch Readiness (Awaiting Approval)
-- **Last Verified Phase:** Phase 10 — PDF Report Generation
+- **Active Phase:** Phase 12 — Automated Source Updates & Signed Packages (Awaiting Approval)
+- **Last Verified Phase:** Phase 11 — Security Hardening, Backups & Launch Readiness
 
 ## Phase Tracker
 - [x] **Phase 0: Foundation** — Monorepo, `.agents/rules/bharatlaw.md`, `docs/SPEC.md`, Docker Compose, FastAPI `/api/v1/health` & `/ready`, React+TS shell, Alembic baseline, CI, README.
@@ -16,7 +16,7 @@
 - [x] **Phase 8: Private Case Workspace** — `cases`, `case_parties`, `case_documents`, `case_facts`, `case_issues`, `case_events`, `case_evidence`, and `analyses` (`0009_private_case_workspaces` with PostgreSQL Row-Level Security policies); strict `owner_id` filtering and per-owner `private/cases/{owner_id}/{case_id}` storage; multi-format intake (PDF/DOCX/TXT/PNG/JPG OCR); deterministic case-understanding engine separating `user_alleged`, `document_established`, `court_found`, and `disputed` facts, chronology verification states, evidence gaps, and 1 July 2024 BNS/IPC regime checks; owner PATCH edits & cascade delete; `/cases` & `/cases/:caseId` UI.
 - [x] **Phase 9: Similar Cases, Strategy & Exposure** — `similar_case_results`, `case_strategies`, and `case_exposure_assessments` (`0010_case_intelligence_strategy_exposure` with PostgreSQL RLS); balanced precedent discovery bucketing `favourable`, `unfavourable` (adverse & overruled), and `mixed` judgments; 5 lawful strategy options with qualitative strength labels (zero win probabilities); deterministic rule-based statutory penalty (`ProvisionVersion.penalty_metadata` resolved on incident date across IPC vs BNS) & civil financial calculator + eligible remedies; `/cases/:caseId` interactive Case Intelligence panel.
 - [x] **Phase 10: PDF Report Generation** — `case_reports` table + Alembic 0011 with PostgreSQL RLS (`owner_isolation_case_reports`); ReportLab PDF engine supporting all 7 report templates (`complete_case_analysis`, `similar_judgment_research`, `risk_and_penalty`, `legal_strategy`, `evidence_gap`, `advocate_preparation`, `complete_litigation_intelligence`) with cover page, Table of Contents (`multiBuild`), page numbering, clickable section cross-references, Unicode Devanagari/Hindi font rendering (`Nirmala.ttc` / `Lohit-Devanagari`), AI-vs-primary labelling, and disclaimers; sync generation + `reports.generate_case_pdf` Celery task; owner-isolated `/api/v1/cases/{id}/reports*` endpoints & Case Workspace PDF generator/download UI.
-- [ ] **Phase 11: Security Hardening, Backups & Launch Readiness**
+- [x] **Phase 11: Security Hardening, Backups & Launch Readiness** — HTTP security headers middleware + Nginx CSP/Permissions-Policy/server_tokens hardening, expanded log redaction (`RedactingJsonFormatter`), low-cardinality Prometheus `/metrics` (`prometheus-client`) + Grafana dashboard & Compose provisioning (`infra/monitoring/`), DPDP Act 2023 user data inventory (`GET /auth/me/privacy-summary`), secret-free portability export (`GET /auth/me/export`), password/phrase-guarded erasure (`DELETE /auth/me` deleting owned DB rows + ObjectStorage files + anonymized audit digest), checksum-verified portable backup/restore drill (`app/ops/backup.py`, `scripts/backup.ps1`, `docs/RUNBOOK_BACKUP_RESTORE.md`), idempotent non-production fictional demo seeder (`app.cli seed-demo`), OWASP security suite, and Dashboard DPDP UI.
 - [ ] **Phase 12: Automated Source Updates & Signed Packages**
 
 ## Log
@@ -32,3 +32,4 @@
 - **2026-12-18**: Completed Phase 8 Private Case Workspace (`ruff`, `mypy` 84 files, `pytest` 38/38 including strict 403 IDOR, PNG OCR & public isolation tests, `eslint`, `tsc`, `vitest` 13/13, `vite build` all passed; Alembic 0001–0009 upgrade/downgrade + RLS policies verified).
 - **2026-12-18**: Completed Phase 9 Similar Cases, Strategy & Exposure (`ruff`, `mypy` 92 files, `pytest` 39/39, `eslint`, `tsc`, `vitest` 14/14, `vite build` all passed; Alembic 0001–0010 upgrade/downgrade + RLS policies verified).
 - **2026-12-18**: Completed Phase 10 PDF Report Generation (`ruff`, `mypy` 98 files, `pytest` 41/41, `eslint`, `tsc`, `vitest` 15/15, `vite build` all passed; Alembic 0001–0011 upgrade/downgrade + RLS policies verified).
+- **2026-12-18**: Completed Phase 11 Security Hardening, Backups & Launch Readiness (`ruff` 128 files, `mypy` 103 files, `pytest` 45/45 including OWASP/IDOR/log-redaction/DPDP/backup-restore tests, `eslint`, `tsc`, `vitest` 16/16, `vite build` all passed).

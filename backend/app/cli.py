@@ -22,6 +22,8 @@ from app.judgments.importer import (
     LocalJudgmentArchiveFeed,
     run_judgment_import,
 )
+from app.ops.backup import create_portable_backup, restore_portable_backup
+from app.ops.demo_seed import seed_fictional_demo_data
 from app.rag.benchmark import load_benchmark_cases, run_retrieval_benchmark
 from app.rag.embeddings import get_embedding_provider
 from app.rag.keyword_search import SqlKeywordSearch
@@ -127,6 +129,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     bench_parser.add_argument("--top-k", type=int, default=10)
 
+    subparsers.add_parser(
+        "seed-demo",
+        help="Seed clearly fictional demo corpus & sample case workspace (blocked in production)",
+    )
+
+    backup_create_parser = subparsers.add_parser(
+        "backup-create",
+        help="Create a checksum-verified portable database & ObjectStorage backup bundle",
+    )
+    backup_create_parser.add_argument("--output-dir", required=True)
+
+    backup_restore_parser = subparsers.add_parser(
+        "backup-restore",
+        help="Verify SHA-256 manifest integrity and restore portable backup bundle",
+    )
+    backup_restore_parser.add_argument("--bundle-dir", required=True)
+    backup_restore_parser.add_argument("--verify-only", action="store_true")
+
     args = parser.parse_args(argv)
     if args.command == "seed-admin":
         session = get_session_factory()()
@@ -215,6 +235,56 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
             return 0 if report.passed_cases == report.total_cases else 1
+        finally:
+            session.close()
+    if args.command == "seed-demo":
+        session = get_session_factory()()
+        try:
+            settings = get_settings()
+            demo = seed_fictional_demo_data(
+                session,
+                settings=settings,
+                embedder=get_embedding_provider(settings),
+                vector_store=get_vector_store(settings),
+            )
+            print(
+                f"Demo seeded: docs={demo.created_documents} chunks={demo.created_chunks} "
+                f"user={demo.demo_user_email} case={demo.demo_case_title}"
+            )
+            return 0
+        finally:
+            session.close()
+    if args.command == "backup-create":
+        session = get_session_factory()()
+        try:
+            backup_res = create_portable_backup(
+                session,
+                storage=get_object_storage(),
+                bundle_dir=Path(args.output_dir),
+            )
+            print(
+                f"Backup created: dir={backup_res.bundle_dir} tables={backup_res.tables_count} "
+                f"rows={backup_res.rows_count} objects={backup_res.objects_count} "
+                f"manifest_sha256={backup_res.manifest_sha256}"
+            )
+            return 0
+        finally:
+            session.close()
+    if args.command == "backup-restore":
+        session = get_session_factory()()
+        try:
+            restore_res = restore_portable_backup(
+                session,
+                storage=get_object_storage(),
+                bundle_dir=Path(args.bundle_dir),
+                verify_only=bool(args.verify_only),
+            )
+            mode = "Verified" if args.verify_only else "Restored"
+            print(
+                f"{mode}: dir={restore_res.bundle_dir} tables={restore_res.tables_count} "
+                f"rows={restore_res.rows_count} objects={restore_res.objects_count}"
+            )
+            return 0
         finally:
             session.close()
     return 1

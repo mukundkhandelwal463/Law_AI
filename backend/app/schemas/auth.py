@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -145,3 +146,38 @@ class MFAVerifyRequest(BaseModel):
     """6-digit TOTP code to finalize or disable MFA."""
 
     code: str = Field(min_length=6, max_length=16)
+
+
+class DpdpPrivacySummaryResponse(BaseModel):
+    """Owner-isolated inventory of stored personal & private legal workspace data."""
+
+    user_id: uuid.UUID
+    email: str
+    online_notice_accepted_at: datetime | None
+    cases_count: int
+    case_documents_count: int
+    case_reports_count: int
+    chat_sessions_count: int
+    chat_messages_count: int
+    audit_events_count: int
+    retention_policy_summary: str
+
+
+class DpdpExportResponse(BaseModel):
+    """Machine-readable DPDP portability archive for the authenticated user."""
+
+    exported_at: datetime
+    schema_version: str = "1.0"
+    account: UserPublic
+    online_notice_accepted_at: datetime | None
+    privacy_summary: DpdpPrivacySummaryResponse
+    cases: list[dict[str, Any]]
+    chat_sessions: list[dict[str, Any]]
+    disclosures: list[str]
+
+
+class DpdpEraseRequest(BaseModel):
+    """Re-authenticated permanent DPDP account and private case erasure request."""
+
+    password: str = Field(min_length=1, max_length=128)
+    confirm_phrase: str = Field(min_length=5, max_length=64)

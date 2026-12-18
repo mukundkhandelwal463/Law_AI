@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: BharatLaw Dashboards
+    orgId: 1
+    folder: BharatLaw AI
+    type: file
+    disableDeletion: false
+    editable: false
+    options:
+      path: /etc/grafana/provisioning/dashboards

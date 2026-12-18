@@ -1,0 +1,57 @@
+{
+  "title": "BharatLaw AI — Launch & Security Observability",
+  "uid": "bharatlaw-online-ops",
+  "timezone": "Asia/Kolkata",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP Requests per Second by Route Class",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (status_class) (rate(bharatlaw_http_requests_total[5m]))",
+          "legendFormat": "{{status_class}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "API Latency p95 (seconds)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, route_template) (rate(bharatlaw_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{route_template}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "DPDP Export & Erasure Events",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum by (event_type) (bharatlaw_dpdp_events_total)",
+          "legendFormat": "{{event_type}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "403 / 401 Authorization Rejections (5m)",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum(increase(bharatlaw_http_requests_total{status_class=\"4xx\"}[5m]))",
+          "legendFormat": "4xx"
+        }
+      ]
+    }
+  ]
+}
