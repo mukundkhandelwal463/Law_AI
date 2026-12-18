@@ -4,6 +4,7 @@ from logging.config import fileConfig
 
 import app.auth.models  # noqa: F401
 import app.ingestion.models  # noqa: F401
+import app.judgments.models  # noqa: F401
 import app.legal.models  # noqa: F401
 from alembic import context
 from app.core.config import get_settings

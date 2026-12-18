@@ -3,6 +3,7 @@
 import argparse
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,7 +11,15 @@ from sqlalchemy.orm import Session
 from app.auth.audit import record_audit_log
 from app.auth.models import User, UserRole, UserStatus
 from app.auth.security import build_mfa_provisioning_uri, generate_mfa_secret, hash_password
+from app.core.config import get_settings
 from app.db.session import get_session_factory
+from app.ingestion.service import get_object_storage, get_ocr_engine
+from app.judgments.importer import (
+    AwsOpenDataSupremeCourtFeed,
+    JudgmentArchiveFeed,
+    LocalJudgmentArchiveFeed,
+    run_judgment_import,
+)
 
 
 def seed_admin_user(
@@ -87,6 +96,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     seed_parser.add_argument("--enable-mfa", action="store_true")
 
+    import_parser = subparsers.add_parser(
+        "import-sc-judgments",
+        help="Resumably and idempotently import Supreme Court judgments (AWS or local archive)",
+    )
+    import_parser.add_argument("--source", choices=["aws-sc", "local"], default="aws-sc")
+    import_parser.add_argument("--path", default="", help="Directory path when --source local")
+    import_parser.add_argument("--year", type=int, default=None)
+    import_parser.add_argument("--limit", type=int, default=50)
+    import_parser.add_argument("--no-resume", action="store_true")
+    import_parser.add_argument("--review-only", action="store_true")
+
     args = parser.parse_args(argv)
     if args.command == "seed-admin":
         session = get_session_factory()()
@@ -104,6 +124,41 @@ def main(argv: list[str] | None = None) -> int:
             if uri:
                 print(f"MFA Provisioning URI (store securely): {uri}")
             return 0
+        finally:
+            session.close()
+    if args.command == "import-sc-judgments":
+        session = get_session_factory()()
+        try:
+            settings = get_settings()
+            storage = get_object_storage()
+            ocr_engine = get_ocr_engine()
+            feed: JudgmentArchiveFeed
+            if args.source == "local":
+                if not args.path:
+                    print("Error: --path is required when --source local", file=sys.stderr)
+                    return 2
+                feed = LocalJudgmentArchiveFeed(Path(args.path))
+            else:
+                feed = AwsOpenDataSupremeCourtFeed()
+
+            summary = run_judgment_import(
+                session,
+                storage=storage,
+                ocr_engine=ocr_engine,
+                settings=settings,
+                feed=feed,
+                actor_id=None,
+                year_filter=args.year,
+                limit=args.limit,
+                resume=not args.no_resume,
+                publish_verified=not args.review_only,
+                request_id="cli-import",
+            )
+            print(
+                f"Imported={summary.processed_count} Skipped={summary.skipped_count} "
+                f"Failed={summary.failed_count} Cursor={summary.last_cursor}"
+            )
+            return 0 if summary.failed_count == 0 else 1
         finally:
             session.close()
     return 1

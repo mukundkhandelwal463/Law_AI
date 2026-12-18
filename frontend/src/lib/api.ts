@@ -393,6 +393,128 @@ export const ParseDocumentToActResponseSchema = z.object({
   warnings: z.array(z.string()),
 });
 
+export const CourtLevelSchema = z.enum([
+  "supreme_court",
+  "high_court",
+  "district_court",
+  "tribunal",
+]);
+export const JudgmentRecordTypeSchema = z.enum([
+  "final_judgment",
+  "interim_order",
+  "daily_order",
+]);
+export const TreatmentRelationSchema = z.enum([
+  "followed",
+  "distinguished",
+  "overruled",
+  "reversed",
+  "affirmed",
+  "referred_to_larger_bench",
+  "applied",
+  "considered",
+  "not_followed",
+]);
+
+export const CourtSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  short_code: z.string(),
+  level: CourtLevelSchema,
+  state: z.string().nullable(),
+  official_url: z.string().nullable(),
+  binding_scope: z.string(),
+});
+
+export const JudgmentParagraphSchema = z.object({
+  id: z.string(),
+  para_number: z.number(),
+  page_number: z.number().nullable(),
+  text: z.string(),
+});
+
+export const CitationSchema = z.object({
+  id: z.string(),
+  from_document_id: z.string(),
+  to_document_id: z.string().nullable(),
+  to_provision_id: z.string().nullable(),
+  cited_label: z.string(),
+  para_number: z.number().nullable(),
+});
+
+export const TreatmentSchema = z.object({
+  id: z.string(),
+  judgment_id: z.string(),
+  earlier_judgment_id: z.string(),
+  relation: TreatmentRelationSchema,
+  evidence_para: z.number(),
+  evidence_quote: z.string().nullable(),
+  verified_by_id: z.string().nullable(),
+  verified_at: z.string().nullable(),
+  related_case_title: z.string().nullable().optional(),
+  related_citation: z.string().nullable().optional(),
+});
+
+export const JudgmentSummarySchema = z.object({
+  id: z.string(),
+  document_id: z.string(),
+  court: CourtSchema,
+  record_type: JudgmentRecordTypeSchema,
+  case_title: z.string(),
+  case_number: z.string(),
+  neutral_citation: z.string().nullable(),
+  reported_citation: z.string().nullable(),
+  bench: z.string().nullable(),
+  judges: z.array(z.string()),
+  decision_date: z.string().nullable(),
+  disposal: z.string().nullable(),
+  acts_referenced: z.array(z.string()),
+  sections_referenced: z.array(z.string()),
+  articles_referenced: z.array(z.string()),
+  attribution: z.string().nullable(),
+  verification_status: z.string(),
+  snippet: z.string(),
+  matching_para: z.number().nullable(),
+});
+
+export const JudgmentDetailSchema = JudgmentSummarySchema.extend({
+  source_url: z.string().nullable(),
+  sha256: z.string(),
+  pdf_url: z.string(),
+  ai_summary: z.string().nullable(),
+  paragraphs: z.array(JudgmentParagraphSchema),
+  citations: z.array(CitationSchema),
+  treatments_given: z.array(TreatmentSchema),
+  treatments_received: z.array(TreatmentSchema),
+});
+
+export const PaginatedJudgmentsSchema = z.object({
+  items: z.array(JudgmentSummarySchema),
+  total: z.number(),
+  page: z.number(),
+  page_size: z.number(),
+});
+
+export const SimilarJudgmentsSchema = z.object({
+  items: z.array(
+    z.object({
+      judgment: JudgmentSummarySchema,
+      comparison_factors: z.array(z.string()),
+    })
+  ),
+});
+
+export const BatchImportResponseSchema = z.object({
+  source_name: z.string(),
+  year_filter: z.number().nullable(),
+  processed_count: z.number(),
+  skipped_count: z.number(),
+  failed_count: z.number(),
+  last_cursor: z.string().nullable(),
+  checkpoint_id: z.string(),
+  errors: z.array(z.string()),
+});
+
 export const ErrorEnvelopeSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -431,6 +553,15 @@ export type ConstitutionArticleDetailResponse = z.infer<typeof ConstitutionArtic
 export type ProvisionComparisonResponse = z.infer<typeof ProvisionComparisonSchema>;
 export type CriminalCodeCheckResponse = z.infer<typeof CriminalCodeCheckSchema>;
 export type ParseDocumentToActResponse = z.infer<typeof ParseDocumentToActResponseSchema>;
+export type CourtLevel = z.infer<typeof CourtLevelSchema>;
+export type JudgmentRecordType = z.infer<typeof JudgmentRecordTypeSchema>;
+export type TreatmentRelation = z.infer<typeof TreatmentRelationSchema>;
+export type CourtItem = z.infer<typeof CourtSchema>;
+export type JudgmentSummary = z.infer<typeof JudgmentSummarySchema>;
+export type JudgmentDetail = z.infer<typeof JudgmentDetailSchema>;
+export type PaginatedJudgmentsResponse = z.infer<typeof PaginatedJudgmentsSchema>;
+export type SimilarJudgmentsResponse = z.infer<typeof SimilarJudgmentsSchema>;
+export type BatchImportResponse = z.infer<typeof BatchImportResponseSchema>;
 
 let inMemoryCsrfToken: string | null = null;
 
@@ -899,4 +1030,122 @@ export function adminAddProvisionVersion(
     ProvisionVersionSchema,
     { method: "POST", body: payload }
   );
+}
+
+export function fetchCourts(): Promise<CourtItem[]> {
+  return requestJson("/courts", z.array(CourtSchema));
+}
+
+export function searchJudgments(payload: {
+  q?: string;
+  court_level?: CourtLevel | "";
+  state?: string;
+  date_from?: string;
+  date_to?: string;
+  judge?: string;
+  case_number?: string;
+  citation?: string;
+  act?: string;
+  section?: string;
+  article?: string;
+  disposal?: string;
+  record_type?: JudgmentRecordType | "";
+  page?: number;
+  page_size?: number;
+}): Promise<PaginatedJudgmentsResponse> {
+  const cleaned: Record<string, unknown> = {
+    page: payload.page ?? 1,
+    page_size: payload.page_size ?? 20,
+  };
+  for (const [k, v] of Object.entries(payload)) {
+    if (k !== "page" && k !== "page_size" && v !== undefined && v !== "") {
+      cleaned[k] = v;
+    }
+  }
+  return requestJson("/judgments/search", PaginatedJudgmentsSchema, {
+    method: "POST",
+    body: cleaned,
+  });
+}
+
+export function fetchJudgmentDetail(judgmentId: string): Promise<JudgmentDetail> {
+  return requestJson(`/judgments/${judgmentId}`, JudgmentDetailSchema);
+}
+
+export function getJudgmentPdfUrl(judgmentId: string): string {
+  return `${API_BASE}/judgments/${judgmentId}/pdf`;
+}
+
+export function fetchSimilarJudgments(payload: {
+  judgment_id?: string;
+  query_text?: string;
+  limit?: number;
+}): Promise<SimilarJudgmentsResponse> {
+  return requestJson("/judgments/similar", SimilarJudgmentsSchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function adminCreateCourt(payload: {
+  name: string;
+  short_code: string;
+  level: CourtLevel;
+  state?: string;
+  official_url?: string;
+  binding_scope: string;
+}): Promise<CourtItem> {
+  return requestJson("/admin/courts", CourtSchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function adminRegisterJudgment(payload: {
+  document_id: string;
+  court_id: string;
+  record_type: JudgmentRecordType;
+  case_title: string;
+  case_number: string;
+  neutral_citation?: string;
+  reported_citation?: string;
+  bench?: string;
+  judges?: string[];
+  decision_date?: string;
+  disposal?: string;
+  attribution?: string;
+}): Promise<JudgmentSummary> {
+  return requestJson("/admin/judgments", JudgmentSummarySchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function adminAddTreatment(
+  judgmentId: string,
+  payload: {
+    earlier_judgment_id: string;
+    relation: TreatmentRelation;
+    evidence_para: number;
+    evidence_quote?: string;
+  }
+): Promise<z.infer<typeof TreatmentSchema>> {
+  return requestJson(`/admin/judgments/${judgmentId}/treatments`, TreatmentSchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function adminImportJudgmentsBatch(payload: {
+  feed_type: "aws_sc" | "local_dir";
+  local_directory?: string;
+  year_filter?: number;
+  limit: number;
+  resume: boolean;
+  publish_verified: boolean;
+}): Promise<BatchImportResponse> {
+  return requestJson("/admin/judgments/import-batch", BatchImportResponseSchema, {
+    method: "POST",
+    body: payload,
+  });
 }

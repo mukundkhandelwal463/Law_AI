@@ -5,6 +5,7 @@ from pathlib import Path
 
 import app.auth.models  # noqa: F401
 import app.ingestion.models  # noqa: F401
+import app.judgments.models  # noqa: F401
 import app.legal.models  # noqa: F401
 import pytest
 from app.api.v1.health import collect_readiness_checks

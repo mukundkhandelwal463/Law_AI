@@ -135,6 +135,12 @@ export function AdminPage() {
           >
             Structured Legislation
           </Link>
+          <Link
+            to="/admin/judgments"
+            className="rounded-lg border border-gold-400 px-4 py-2 text-xs font-semibold text-gold-300 hover:bg-navy-800"
+          >
+            Judgments &amp; SC Importer
+          </Link>
         </div>
       </div>
 

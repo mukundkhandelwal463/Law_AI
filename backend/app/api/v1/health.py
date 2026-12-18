@@ -21,6 +21,7 @@ from app.core.config import Settings, get_settings
 from app.db.base import SystemMetadata
 from app.db.session import check_database_health, get_db
 from app.ingestion.models import SEARCHABLE_DOCUMENT_STATUSES, Document, DocumentType
+from app.judgments.models import Judgment
 from app.legal.models import VISIBLE_ACT_STATUSES, Act, ActKind, Provision, ProvisionKind
 from app.schemas.system import (
     CorpusCounts,
@@ -180,6 +181,20 @@ def get_system_status(
         )
         if structured_acts > 0:
             counts[DocumentType.LEGISLATION.value] = structured_acts
+
+        structured_judgments = int(
+            db.execute(
+                select(func.count())
+                .select_from(Judgment)
+                .join(Document, Document.id == Judgment.document_id)
+                .where(
+                    Document.status.in_(SEARCHABLE_DOCUMENT_STATUSES),
+                    Judgment.verification_status.in_(("approved", "published")),
+                )
+            ).scalar_one()
+        )
+        if structured_judgments > 0:
+            counts[DocumentType.JUDGMENT.value] = structured_judgments
     except SQLAlchemyError:
         pass
 
@@ -228,7 +243,7 @@ def get_system_status(
                 key="judgments",
                 name="Judgments & Precedent Treatment Explorer",
                 phase=4,
-                status="planned",
+                status="active",
                 summary=(
                     "Resumable Supreme Court importer, paragraph links, and verified treatment."
                 ),

@@ -492,4 +492,71 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       ).toBeInTheDocument();
     });
   });
+
+  it("renders judgment search results with court scope, paragraph snippet, and CC BY 4.0 attribution", async () => {
+    window.history.pushState({}, "", "/judgments");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ code: "unauthenticated", message: "Auth required", request_id: "1" }),
+            { status: 401, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/judgments/search")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              items: [
+                {
+                  id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                  document_id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                  court: {
+                    id: "cccccccc-cccc-cccc-cccc-cccccccccccc",
+                    name: "Supreme Court of India",
+                    short_code: "SCI",
+                    level: "supreme_court",
+                    state: null,
+                    official_url: "https://www.sci.gov.in/",
+                    binding_scope: "Binding under Article 141",
+                  },
+                  record_type: "final_judgment",
+                  case_title: "Fictional Appellant v. State of Sample",
+                  case_number: "Criminal Appeal No. 101 of 2024",
+                  neutral_citation: "2024 INSC 501",
+                  reported_citation: "(2024) 1 SCC 1",
+                  bench: "Division Bench",
+                  judges: ["Justice A. Fictional"],
+                  decision_date: "2024-08-02",
+                  disposal: "Allowed",
+                  acts_referenced: [],
+                  sections_referenced: ["318"],
+                  articles_referenced: ["21"],
+                  attribution: "Indian Supreme Court Judgments dataset (Dattam Labs, CC BY 4.0)",
+                  verification_status: "published",
+                  snippet: "Reasonable nexus test evaluated under Article 21.",
+                  matching_para: 2,
+                },
+              ],
+              total: 1,
+              page: 1,
+              page_size: 20,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Fictional Appellant v. State of Sample")).toBeInTheDocument();
+      expect(screen.getByText(/\[Para 2\]/i)).toBeInTheDocument();
+      expect(screen.getByText(/CC BY 4\.0/i)).toBeInTheDocument();
+    });
+  });
 });
