@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ShieldAlert } from "lucide-react";
+import { Activity, ShieldAlert } from "lucide-react";
 import { Link, Navigate } from "react-router-dom";
 import {
   ApiClientError,
+  adminRunRetrievalBenchmark,
+  BenchmarkReportResponse,
   fetchAdminAuditLogs,
   fetchAdminOverview,
   fetchAdminUsers,
@@ -18,6 +20,8 @@ export function AdminPage() {
   const queryClient = useQueryClient();
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [benchmarkReport, setBenchmarkReport] = useState<BenchmarkReportResponse | null>(null);
+  const [isBenchmarkRunning, setIsBenchmarkRunning] = useState(false);
 
   const isFullAdmin = user?.role === "admin" || user?.role === "super_admin";
 
@@ -110,6 +114,27 @@ export function AdminPage() {
     }
   }
 
+  async function handleRunBenchmark() {
+    setActionError(null);
+    setActionMessage(null);
+    setIsBenchmarkRunning(true);
+    try {
+      const report = await adminRunRetrievalBenchmark({ top_k: 10 });
+      setBenchmarkReport(report);
+      setActionMessage(
+        `Benchmark complete: ${report.passed_cases}/${report.total_cases} passed (Recall@10: ${(
+          report.recall_at_10 * 100
+        ).toFixed(1)}%).`
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof ApiClientError ? err.message : "Retrieval benchmark failed."
+      );
+    } finally {
+      setIsBenchmarkRunning(false);
+    }
+  }
+
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-navy-800 bg-navy-900 p-6 text-white">
@@ -140,6 +165,12 @@ export function AdminPage() {
             className="rounded-lg border border-gold-400 px-4 py-2 text-xs font-semibold text-gold-300 hover:bg-navy-800"
           >
             Judgments &amp; SC Importer
+          </Link>
+          <Link
+            to="/research"
+            className="rounded-lg border border-slate-500 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-navy-800"
+          >
+            Hybrid Search Console
           </Link>
         </div>
       </div>
@@ -172,6 +203,113 @@ export function AdminPage() {
           ))}
         </section>
       )}
+
+      <section
+        aria-labelledby="rag-benchmark-heading"
+        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 id="rag-benchmark-heading" className="font-serif text-lg font-semibold text-navy-900">
+              Hybrid RAG Retrieval Benchmark
+            </h2>
+            <p className="text-xs text-slate-600">
+              Evaluates Recall@10, MRR, primary-authority Top-1 ranking, and classified failure modes
+              against <code>eval/benchmark/retrieval_eval_v1.json</code>.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={isBenchmarkRunning}
+            onClick={() => void handleRunBenchmark()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-4 py-2 text-xs font-semibold text-gold-400 hover:bg-navy-800 disabled:opacity-60"
+          >
+            <Activity className="h-4 w-4" aria-hidden="true" />
+            {isBenchmarkRunning ? "Running Benchmark..." : "Run Retrieval Benchmark"}
+          </button>
+        </div>
+
+        {benchmarkReport && (
+          <div className="space-y-4 pt-2">
+            <div className="grid gap-3 sm:grid-cols-4">
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="text-xs text-slate-500">Recall@10</p>
+                <p className="font-serif text-xl font-semibold text-navy-900">
+                  {(benchmarkReport.recall_at_10 * 100).toFixed(1)}%
+                </p>
+              </div>
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="text-xs text-slate-500">MRR</p>
+                <p className="font-serif text-xl font-semibold text-navy-900">
+                  {benchmarkReport.mrr.toFixed(3)}
+                </p>
+              </div>
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="text-xs text-slate-500">Primary Authority Top-1</p>
+                <p className="font-serif text-xl font-semibold text-navy-900">
+                  {(benchmarkReport.primary_authority_top1_rate * 100).toFixed(1)}%
+                </p>
+              </div>
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="text-xs text-slate-500">Cases Passed</p>
+                <p className="font-serif text-xl font-semibold text-navy-900">
+                  {benchmarkReport.passed_cases} / {benchmarkReport.total_cases}
+                </p>
+              </div>
+            </div>
+
+            {Object.keys(benchmarkReport.failures_by_type).length > 0 ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                <strong>Failures by Type:</strong>{" "}
+                {Object.entries(benchmarkReport.failures_by_type)
+                  .map(([k, v]) => `${k}: ${v}`)
+                  .join(" · ")}
+              </div>
+            ) : (
+              <p className="text-xs font-medium text-emerald-700">
+                Failures by Type: None (0 failures recorded).
+              </p>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                <thead>
+                  <tr className="uppercase text-slate-500">
+                    <th className="py-2 pr-3">Case</th>
+                    <th className="py-2 pr-3">Category</th>
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2 pr-3">Rank</th>
+                    <th className="py-2 pr-3">Top Authority</th>
+                    <th className="py-2">Failure Type</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {benchmarkReport.results.map((r) => (
+                    <tr key={r.case_id}>
+                      <td className="py-2 pr-3 font-mono font-medium text-navy-900">{r.case_id}</td>
+                      <td className="py-2 pr-3 text-slate-600">{r.category}</td>
+                      <td className="py-2 pr-3">
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-semibold ${
+                            r.passed
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-red-100 text-red-800"
+                          }`}
+                        >
+                          {r.passed ? "PASS" : "FAIL"}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-3">{r.rank_of_first_match ?? "—"}</td>
+                      <td className="py-2 pr-3">{r.top_hit_authority ?? "—"}</td>
+                      <td className="py-2 font-mono text-red-700">{r.failure_type ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
 
       {isFullAdmin && usersQuery.data && (
         <section aria-labelledby="admin-users-heading" className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">

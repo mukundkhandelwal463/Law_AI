@@ -249,6 +249,15 @@ def get_system_status(
                 ),
             ),
             ModuleStatusItem(
+                key="retrieval",
+                name="Hybrid Legal Search & Benchmark",
+                phase=5,
+                status="active",
+                summary=(
+                    "Legal-structure chunks, BGE-M3/FTS/exact RRF fusion, reranker, and eval."
+                ),
+            ),
+            ModuleStatusItem(
                 key="rag_assistant",
                 name="Hybrid Legal RAG & Verified AI Assistant",
                 phase=6,

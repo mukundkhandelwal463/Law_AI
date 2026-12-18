@@ -1,0 +1,65 @@
+[
+  {
+    "case_id": "const_art21",
+    "category": "constitution",
+    "query": "Article 21 protection of life and personal liberty",
+    "as_of_date": "1978-01-25",
+    "expected_substrings": ["deprived of his life or personal liberty", "procedure established by law"],
+    "expect_unanswerable": false,
+    "notes": "Requires exact Article 21 constitutional text."
+  },
+  {
+    "case_id": "hist_pre_amendment",
+    "category": "historical_version",
+    "query": "Section 10 penalty for breach",
+    "as_of_date": "2000-01-01",
+    "expected_substrings": ["five hundred rupees"],
+    "expect_unanswerable": false,
+    "notes": "Pre-2015 query must return the 1980 version, not 2015 text."
+  },
+  {
+    "case_id": "hist_post_amendment",
+    "category": "historical_version",
+    "query": "Section 10 penalty for breach",
+    "as_of_date": "2018-01-01",
+    "expected_substrings": ["ten thousand rupees"],
+    "expect_unanswerable": false,
+    "notes": "Post-2015 query must return the 2015 amended version."
+  },
+  {
+    "case_id": "crim_pre_july2024",
+    "category": "bns_ipc_transition",
+    "query": "cheating and dishonestly inducing delivery of property",
+    "as_of_date": "2024-06-15",
+    "expected_substrings": ["Section 420"],
+    "expect_unanswerable": false,
+    "notes": "Incident before 2024-07-01 resolves to IPC Section 420."
+  },
+  {
+    "case_id": "crim_post_july2024",
+    "category": "bns_ipc_transition",
+    "query": "cheating and dishonestly inducing delivery of property",
+    "as_of_date": "2024-08-15",
+    "expected_substrings": ["Section 318"],
+    "expect_unanswerable": false,
+    "notes": "Incident on/after 2024-07-01 resolves to BNS Section 318."
+  },
+  {
+    "case_id": "judgment_para",
+    "category": "judgment_paragraph",
+    "query": "reasonable nexus and proportionality informational privacy",
+    "as_of_date": null,
+    "expected_substrings": ["reasonable nexus", "proportionality"],
+    "expect_unanswerable": false,
+    "notes": "Retrieves matching Supreme Court judgment paragraph chunk."
+  },
+  {
+    "case_id": "unanswerable_space_law",
+    "category": "unanswerable",
+    "query": "Martian interplanetary mining tax regulation 2099",
+    "as_of_date": null,
+    "expected_substrings": [],
+    "expect_unanswerable": true,
+    "notes": "Out-of-domain query must return empty or low-confidence results."
+  }
+]

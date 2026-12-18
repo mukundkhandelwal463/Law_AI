@@ -8,6 +8,7 @@ from app.api.v1.health import router as health_router
 from app.api.v1.ingestion import admin_ingestion_router, legal_corpus_router
 from app.api.v1.judgments import judgments_admin_router, judgments_public_router
 from app.api.v1.legal import legal_admin_router, legal_public_router
+from app.api.v1.retrieval import retrieval_admin_router, retrieval_public_router
 
 api_router = APIRouter()
 api_router.include_router(health_router)
@@ -19,3 +20,5 @@ api_router.include_router(legal_public_router)
 api_router.include_router(legal_admin_router)
 api_router.include_router(judgments_public_router)
 api_router.include_router(judgments_admin_router)
+api_router.include_router(retrieval_public_router)
+api_router.include_router(retrieval_admin_router)

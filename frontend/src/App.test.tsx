@@ -559,4 +559,108 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       expect(screen.getByText(/CC BY 4\.0/i)).toBeInTheDocument();
     });
   });
+
+  it("renders hybrid RAG search on /research separating primary authority from secondary commentary", async () => {
+    window.history.pushState({}, "", "/research");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ code: "unauthenticated", message: "Auth required", request_id: "1" }),
+            { status: 401, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/legal/search") && init?.method === "POST") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              analysis: {
+                language: "en",
+                articles: ["21"],
+                sections: [],
+                citations: [],
+                detected_event_date: null,
+                is_criminal_query: true,
+                warnings: [
+                  "Criminal law transition note: BNS/BNSS/BSA took effect on 2024-07-01. Supply as_of_date to resolve pre- vs post-July 2024 provisions.",
+                ],
+              },
+              hits: [
+                {
+                  chunk_id: "11111111-1111-1111-1111-111111111111",
+                  document_id: "22222222-2222-2222-2222-222222222222",
+                  title: "Constitution of India (Official Text)",
+                  source_type: "constitution",
+                  authority_level: "primary",
+                  court_level: null,
+                  state: null,
+                  heading_path: "Constitution of India > Article 21",
+                  provision_number: "21",
+                  page_from: null,
+                  page_to: null,
+                  para_from: null,
+                  para_to: null,
+                  effective_from: "1950-01-26",
+                  effective_to: null,
+                  decision_date: null,
+                  text: "No person shall be deprived of his life or personal liberty except according to procedure established by law.",
+                  score: 1.92,
+                  match_sources: ["exact", "keyword", "vector"],
+                  source_url: "https://legislative.gov.in/",
+                  status: "published",
+                  citation_label: null,
+                },
+                {
+                  chunk_id: "33333333-3333-3333-3333-333333333333",
+                  document_id: "44444444-4444-4444-4444-444444444444",
+                  title: "Textbook Commentary on Article 21",
+                  source_type: "commentary",
+                  authority_level: "secondary",
+                  court_level: null,
+                  state: null,
+                  heading_path: "Textbook Commentary (pp. 12-12)",
+                  provision_number: null,
+                  page_from: 12,
+                  page_to: 12,
+                  para_from: null,
+                  para_to: null,
+                  effective_from: null,
+                  effective_to: null,
+                  decision_date: null,
+                  text: "Academic commentary explaining procedural fairness under Article 21.",
+                  score: 1.15,
+                  match_sources: ["keyword", "vector"],
+                  source_url: null,
+                  status: "published",
+                  citation_label: null,
+                },
+              ],
+              warnings: [
+                "Criminal law transition note: BNS/BNSS/BSA took effect on 2024-07-01. Supply as_of_date to resolve pre- vs post-July 2024 provisions.",
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    fireEvent.change(screen.getByLabelText(/Legal research query/i), {
+      target: { value: "Article 21 personal liberty" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Search Legal Corpus/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Primary Legal Authority \(1\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Secondary Books & Commentary \(1\)/i)).toBeInTheDocument();
+      expect(screen.getByText("Constitution of India (Official Text)")).toBeInTheDocument();
+      expect(screen.getByText("Textbook Commentary on Article 21")).toBeInTheDocument();
+      expect(screen.getByText(/2024-07-01/)).toBeInTheDocument();
+    });
+  });
 });

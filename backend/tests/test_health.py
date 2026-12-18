@@ -148,6 +148,7 @@ def test_alembic_upgrade_and_downgrade_roundtrip(tmp_path: Path) -> None:
         "citations",
         "treatments",
         "import_checkpoints",
+        "chunks",
     }.issubset(tables)
 
     command.downgrade(alembic_cfg, "base")

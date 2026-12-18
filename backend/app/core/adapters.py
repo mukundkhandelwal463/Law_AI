@@ -92,6 +92,10 @@ class VectorStore(ABC):
     ) -> list[dict[str, Any]]:
         """Search nearest neighbors subject to metadata filters."""
 
+    @abstractmethod
+    async def delete_by_document(self, collection: str, document_id: str) -> None:
+        """Remove all indexed vectors associated with a document ID."""
+
 
 class KeywordSearch(ABC):
     """Abstract interface for full-text search (PostgreSQL FTS online, SQLite FTS5 offline)."""

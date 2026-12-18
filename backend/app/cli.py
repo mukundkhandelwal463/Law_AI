@@ -1,6 +1,8 @@
 """Administrative CLI commands for BharatLaw AI (e.g. seeding initial admin accounts)."""
 
 import argparse
+import asyncio
+import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,6 +22,11 @@ from app.judgments.importer import (
     LocalJudgmentArchiveFeed,
     run_judgment_import,
 )
+from app.rag.benchmark import load_benchmark_cases, run_retrieval_benchmark
+from app.rag.embeddings import get_embedding_provider
+from app.rag.keyword_search import SqlKeywordSearch
+from app.rag.reranker import get_rerank_provider
+from app.rag.vector_store import get_vector_store
 
 
 def seed_admin_user(
@@ -107,6 +114,19 @@ def main(argv: list[str] | None = None) -> int:
     import_parser.add_argument("--no-resume", action="store_true")
     import_parser.add_argument("--review-only", action="store_true")
 
+    bench_parser = subparsers.add_parser(
+        "run-retrieval-benchmark",
+        help="Run hybrid retrieval benchmark and print Recall@10, MRR, and failures by type",
+    )
+    bench_parser.add_argument(
+        "--manifest",
+        default=str(
+            Path(__file__).resolve().parents[2] / "eval" / "benchmark" / "retrieval_eval_v1.json"
+        ),
+        help="Path to JSON benchmark manifest",
+    )
+    bench_parser.add_argument("--top-k", type=int, default=10)
+
     args = parser.parse_args(argv)
     if args.command == "seed-admin":
         session = get_session_factory()()
@@ -159,6 +179,42 @@ def main(argv: list[str] | None = None) -> int:
                 f"Failed={summary.failed_count} Cursor={summary.last_cursor}"
             )
             return 0 if summary.failed_count == 0 else 1
+        finally:
+            session.close()
+    if args.command == "run-retrieval-benchmark":
+        manifest_path = Path(args.manifest)
+        if not manifest_path.exists():
+            print(f"Error: benchmark manifest not found: {manifest_path}", file=sys.stderr)
+            return 2
+        session = get_session_factory()()
+        try:
+            settings = get_settings()
+            cases = load_benchmark_cases(manifest_path)
+            report = asyncio.run(
+                run_retrieval_benchmark(
+                    session,
+                    cases=cases,
+                    embedder=get_embedding_provider(settings),
+                    vector_store=get_vector_store(settings),
+                    keyword_search=SqlKeywordSearch(session),
+                    reranker=get_rerank_provider(settings),
+                    top_k=args.top_k,
+                )
+            )
+            print(
+                json.dumps(
+                    {
+                        "total_cases": report.total_cases,
+                        "passed_cases": report.passed_cases,
+                        "recall_at_10": report.recall_at_10,
+                        "mrr": report.mrr,
+                        "primary_authority_top1_rate": report.primary_authority_top1_rate,
+                        "failures_by_type": report.failures_by_type,
+                    },
+                    indent=2,
+                )
+            )
+            return 0 if report.passed_cases == report.total_cases else 1
         finally:
             session.close()
     return 1

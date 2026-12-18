@@ -515,6 +515,75 @@ export const BatchImportResponseSchema = z.object({
   errors: z.array(z.string()),
 });
 
+export const QueryAnalysisSchema = z.object({
+  language: z.string(),
+  articles: z.array(z.string()),
+  sections: z.array(z.string()),
+  citations: z.array(z.string()),
+  detected_event_date: z.string().nullable(),
+  is_criminal_query: z.boolean(),
+  warnings: z.array(z.string()),
+});
+
+export const RetrievalHitSchema = z.object({
+  chunk_id: z.string(),
+  document_id: z.string(),
+  title: z.string(),
+  source_type: z.string(),
+  authority_level: z.string(),
+  court_level: z.string().nullable(),
+  state: z.string().nullable(),
+  heading_path: z.string(),
+  provision_number: z.string().nullable(),
+  page_from: z.number().nullable(),
+  page_to: z.number().nullable(),
+  para_from: z.number().nullable(),
+  para_to: z.number().nullable(),
+  effective_from: z.string().nullable(),
+  effective_to: z.string().nullable(),
+  decision_date: z.string().nullable(),
+  text: z.string(),
+  score: z.number(),
+  match_sources: z.array(z.string()),
+  source_url: z.string().nullable(),
+  status: z.string(),
+  citation_label: z.string().nullable(),
+});
+
+export const LegalSearchResponseSchema = z.object({
+  analysis: QueryAnalysisSchema,
+  hits: z.array(RetrievalHitSchema),
+  warnings: z.array(z.string()),
+});
+
+export const ReindexResponseSchema = z.object({
+  document_id: z.string(),
+  chunks_indexed: z.number(),
+  status: z.string(),
+});
+
+export const BenchmarkCaseResultSchema = z.object({
+  case_id: z.string(),
+  category: z.string(),
+  query: z.string(),
+  passed: z.boolean(),
+  rank_of_first_match: z.number().nullable(),
+  failure_type: z.string().nullable(),
+  top_hit_title: z.string().nullable(),
+  top_hit_authority: z.string().nullable(),
+  top_hit_score: z.number().nullable(),
+});
+
+export const BenchmarkReportSchema = z.object({
+  total_cases: z.number(),
+  passed_cases: z.number(),
+  recall_at_10: z.number(),
+  mrr: z.number(),
+  primary_authority_top1_rate: z.number(),
+  failures_by_type: z.record(z.string(), z.number()),
+  results: z.array(BenchmarkCaseResultSchema),
+});
+
 export const ErrorEnvelopeSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -562,6 +631,12 @@ export type JudgmentDetail = z.infer<typeof JudgmentDetailSchema>;
 export type PaginatedJudgmentsResponse = z.infer<typeof PaginatedJudgmentsSchema>;
 export type SimilarJudgmentsResponse = z.infer<typeof SimilarJudgmentsSchema>;
 export type BatchImportResponse = z.infer<typeof BatchImportResponseSchema>;
+export type QueryAnalysis = z.infer<typeof QueryAnalysisSchema>;
+export type RetrievalHit = z.infer<typeof RetrievalHitSchema>;
+export type LegalSearchResponse = z.infer<typeof LegalSearchResponseSchema>;
+export type ReindexResponse = z.infer<typeof ReindexResponseSchema>;
+export type BenchmarkCaseResult = z.infer<typeof BenchmarkCaseResultSchema>;
+export type BenchmarkReportResponse = z.infer<typeof BenchmarkReportSchema>;
 
 let inMemoryCsrfToken: string | null = null;
 
@@ -1145,6 +1220,43 @@ export function adminImportJudgmentsBatch(payload: {
   publish_verified: boolean;
 }): Promise<BatchImportResponse> {
   return requestJson("/admin/judgments/import-batch", BatchImportResponseSchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function searchLegalHybrid(payload: {
+  query: string;
+  as_of_date?: string;
+  source_type?: string;
+  authority_level?: string;
+  court_level?: string;
+  state?: string;
+  top_k?: number;
+}): Promise<LegalSearchResponse> {
+  const cleaned: Record<string, unknown> = { query: payload.query };
+  if (payload.as_of_date) cleaned.as_of_date = payload.as_of_date;
+  if (payload.source_type) cleaned.source_type = payload.source_type;
+  if (payload.authority_level) cleaned.authority_level = payload.authority_level;
+  if (payload.court_level) cleaned.court_level = payload.court_level;
+  if (payload.state) cleaned.state = payload.state;
+  if (payload.top_k !== undefined) cleaned.top_k = payload.top_k;
+  return requestJson("/legal/search", LegalSearchResponseSchema, {
+    method: "POST",
+    body: cleaned,
+  });
+}
+
+export function adminReindexDocument(documentId: string): Promise<ReindexResponse> {
+  return requestJson(`/admin/documents/${documentId}/reindex`, ReindexResponseSchema, {
+    method: "POST",
+  });
+}
+
+export function adminRunRetrievalBenchmark(
+  payload: { top_k?: number } = {}
+): Promise<BenchmarkReportResponse> {
+  return requestJson("/admin/rag/benchmark", BenchmarkReportSchema, {
     method: "POST",
     body: payload,
   });

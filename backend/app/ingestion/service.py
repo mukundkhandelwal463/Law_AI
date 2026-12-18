@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.auth.audit import record_audit_log
@@ -26,6 +26,7 @@ from app.ingestion.models import (
 )
 from app.ingestion.ocr import OCREngine, TesseractOCREngine
 from app.ingestion.validation import validate_upload_bytes
+from app.rag.models import Chunk, IndexStatus
 
 
 def get_object_storage() -> ObjectStorage:
@@ -252,6 +253,11 @@ def approve_document(
         ).scalar_one_or_none()
         if prior is not None and prior.status in SEARCHABLE_DOCUMENT_STATUSES:
             prior.status = DocumentStatus.SUPERSEDED.value
+            db.execute(
+                update(Chunk)
+                .where(Chunk.document_id == prior.id)
+                .values(index_status=IndexStatus.REMOVED.value)
+            )
             db.add(
                 DocumentReview(
                     document_id=prior.id,
@@ -349,6 +355,11 @@ def withdraw_document(
 
     before_status = doc.status
     doc.status = DocumentStatus.WITHDRAWN.value
+    db.execute(
+        update(Chunk)
+        .where(Chunk.document_id == doc.id)
+        .values(index_status=IndexStatus.REMOVED.value)
+    )
     db.add(
         DocumentReview(
             document_id=doc.id,

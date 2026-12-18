@@ -1,8 +1,8 @@
 # BharatLaw AI — Build Progress
 
 ## Current Status
-- **Active Phase:** Phase 5 — Hybrid Retrieval & Benchmark (Planning Ready)
-- **Last Verified Phase:** Phase 4 — Judgments
+- **Active Phase:** Phase 6 — Legal AI Assistant (Awaiting Approval)
+- **Last Verified Phase:** Phase 5 — Hybrid Retrieval & Benchmark
 
 ## Phase Tracker
 - [x] **Phase 0: Foundation** — Monorepo, `.agents/rules/bharatlaw.md`, `docs/SPEC.md`, Docker Compose, FastAPI `/api/v1/health` & `/ready`, React+TS shell, Alembic baseline, CI, README.
@@ -10,7 +10,7 @@
 - [x] **Phase 2: Ingestion & Admin Review** — Source registry, magic-byte/size/EICAR validation, SHA-256 deduplication, ObjectStorage original preservation, permissive PDF (`pdfplumber`/`pypdfium2`), DOCX (`python-docx`), and confidence-gated OCR (`pytesseract`) extraction, ingestion jobs, side-by-side review UI, approve/publish/reject/withdraw/supersede workflow, and published-only corpus search.
 - [x] **Phase 3: Constitution & Central Acts** — `acts`, `provisions`, `provision_versions`, `amendments`, `notifications`; deterministic structured parser; half-open `[effective_from, effective_to)` date resolution & missing-history warnings; 1 July 2024 BNS/BNSS/BSA vs. IPC/CrPC/IEA regime check; Constitution Explorer, Acts Browser, version comparison UI, and Admin Legislation parser.
 - [x] **Phase 4: Judgments** — `courts`, `judgments`, `judgment_paragraphs`, `citations`, `treatments`, `import_checkpoints`; resumable, idempotent AWS Open Data / local SC importer with year filter & CC BY 4.0 attribution; paragraph anchors & PDF viewer; exact-phrase/Boolean/citation/statute search filters; reviewer-verified precedent treatments; Judgment Search, Detail Viewer & Admin Importer UI.
-- [ ] **Phase 5: Hybrid Retrieval & Benchmark**
+- [x] **Phase 5: Hybrid Retrieval & Benchmark** — `chunks` table + Alembic 0006; structure-aware chunker (Constitution articles, oversized Act sections repeating headings, 500–800 token judgment paragraph groups preserving `para_from..para_to`); `EmbeddingProvider` (`BGE-M3` HTTP + deterministic En/Hi fallback), `VectorStore` (`QdrantVectorStore` + `InMemoryVectorStore`), `SqlKeywordSearch` (PostgreSQL FTS + SQLite lexical scoring), and `RerankProvider`; query understanding (En/Hi detection, Article/Section/citation/date extraction, BNS/IPC 1 July 2024 warning); RRF hybrid retrieval with primary-before-secondary priority and status/date guards; `POST /api/v1/legal/search`, `/admin/documents/{id}/reindex`, `/admin/rag/benchmark`, CLI `run-retrieval-benchmark`; `eval/benchmark/retrieval_eval_v1.json`; `/research` UI and Admin Benchmark Runner.
 - [ ] **Phase 6: Legal AI Assistant**
 - [ ] **Phase 7: Books & Research Library**
 - [ ] **Phase 8: Private Case Workspace**
@@ -26,3 +26,4 @@
 - **2026-12-18**: Completed Phase 2 Ingestion & Admin Review (`ruff`, `mypy` 38 files, `pytest` 19/19, `eslint`, `tsc`, `vitest` 7/7, `vite build` all passed; Alembic 0001–0003 upgrade/downgrade verified).
 - **2026-12-18**: Completed Phase 3 Constitution & Central Acts (`ruff`, `mypy` 44 files, `pytest` 23/23, `eslint`, `tsc`, `vitest` 8/8, `vite build` all passed; Alembic 0001–0004 upgrade/downgrade verified).
 - **2026-12-18**: Completed Phase 4 Judgments (`ruff`, `mypy` 51 files, `pytest` 26/26 including 20-record SC PDF parity & idempotent rerun, `eslint`, `tsc`, `vitest` 9/9, `vite build` all passed; Alembic 0001–0005 upgrade/downgrade verified).
+- **2026-12-18**: Completed Phase 5 Hybrid Retrieval & Benchmark (`ruff`, `mypy` 64 files, `pytest` 30/30, `eslint`, `tsc`, `vitest` 10/10, `vite build` all passed; Alembic 0001–0006 upgrade/downgrade verified).

@@ -7,6 +7,7 @@ import app.auth.models  # noqa: F401
 import app.ingestion.models  # noqa: F401
 import app.judgments.models  # noqa: F401
 import app.legal.models  # noqa: F401
+import app.rag.models  # noqa: F401
 import pytest
 from app.api.v1.health import collect_readiness_checks
 from app.auth.email_service import DevOutboxEmailAdapter, EmailAdapter, get_email_adapter
@@ -16,6 +17,7 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.ingestion.service import get_object_storage
 from app.main import create_app
+from app.rag.vector_store import _LOCAL_VECTOR_STORE_SINGLETON
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -93,7 +95,9 @@ def client(
     app.dependency_overrides[get_object_storage] = override_storage
     app.dependency_overrides[collect_readiness_checks] = override_readiness
 
+    _LOCAL_VECTOR_STORE_SINGLETON.clear()
     with TestClient(app) as test_client:
         yield test_client
 
+    _LOCAL_VECTOR_STORE_SINGLETON.clear()
     app.dependency_overrides.clear()

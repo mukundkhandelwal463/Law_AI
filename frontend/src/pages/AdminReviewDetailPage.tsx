@@ -1,9 +1,17 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, ExternalLink, ShieldAlert, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  RefreshCw,
+  ShieldAlert,
+  XCircle,
+} from "lucide-react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import {
   ApiClientError,
+  adminReindexDocument,
   approveReviewDocument,
   fetchDocumentDetail,
   getDocumentOriginalUrl,
@@ -113,6 +121,22 @@ export function AdminReviewDetailPage() {
       await refreshDoc();
     } catch (err) {
       setActionError(err instanceof ApiClientError ? err.message : "Withdrawal failed.");
+    }
+  }
+
+  async function handleReindex() {
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      const res = await adminReindexDocument(documentId);
+      setActionMessage(
+        res.chunks_indexed > 0
+          ? `Indexed ${res.chunks_indexed} hybrid RAG chunks (status: ${res.status}).`
+          : `Unapproved chunks purged (0 indexed; status: ${res.status}).`
+      );
+      await refreshDoc();
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : "Reindexing failed.");
     }
   }
 
@@ -300,6 +324,14 @@ export function AdminReviewDetailPage() {
                     Withdraw From Search
                   </button>
                 )}
+              <button
+                type="button"
+                onClick={() => void handleReindex()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-navy-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-navy-900 hover:bg-slate-100"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                Reindex Hybrid RAG
+              </button>
             </div>
           </section>
         </div>
