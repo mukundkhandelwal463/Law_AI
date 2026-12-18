@@ -31,6 +31,10 @@ module = [
     "boto3.*",
     "botocore.*",
     "pythonjsonlogger.*",
+    "pdfplumber.*",
+    "pypdfium2.*",
+    "docx.*",
+    "pytesseract.*",
 ]
 ignore_missing_imports = true
 

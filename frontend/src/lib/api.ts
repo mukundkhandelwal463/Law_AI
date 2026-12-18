@@ -116,6 +116,136 @@ export const PaginatedAuditLogsSchema = z.object({
   page_size: z.number(),
 });
 
+export const SourceKindSchema = z.enum([
+  "official",
+  "open_archive",
+  "third_party",
+  "licensed_book",
+]);
+export const DocumentTypeSchema = z.enum([
+  "constitution",
+  "legislation",
+  "judgment",
+  "court_order",
+  "notification",
+  "book",
+  "commentary",
+  "academic_paper",
+]);
+export const AuthorityLevelSchema = z.enum(["primary", "secondary"]);
+export const DocumentStatusSchema = z.enum([
+  "uploaded",
+  "extracted",
+  "ocr_required",
+  "in_review",
+  "approved",
+  "published",
+  "superseded",
+  "withdrawn",
+  "rejected",
+]);
+
+export const SourceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  source_kind: SourceKindSchema,
+  base_url: z.string(),
+  licence: z.string(),
+  terms_note: z.string().nullable(),
+  requires_permission_record: z.boolean(),
+  last_checked: z.string().nullable(),
+  is_active: z.boolean(),
+  created_at: z.string(),
+});
+
+export const PaginatedSourcesSchema = z.object({
+  items: z.array(SourceSchema),
+  total: z.number(),
+  page: z.number(),
+  page_size: z.number(),
+});
+
+export const IngestionJobSchema = z.object({
+  id: z.string(),
+  document_id: z.string(),
+  stage: z.string(),
+  status: z.enum(["pending", "running", "completed", "needs_ocr", "failed"]),
+  error: z.string().nullable(),
+  attempts: z.number(),
+  started_at: z.string().nullable(),
+  finished_at: z.string().nullable(),
+  created_at: z.string(),
+});
+
+export const IngestionJobWithDocSchema = IngestionJobSchema.extend({
+  document_title: z.string(),
+  document_type: DocumentTypeSchema,
+  document_status: DocumentStatusSchema,
+  ocr_used: z.boolean(),
+  ocr_confidence: z.number().nullable(),
+});
+
+export const PaginatedJobsSchema = z.object({
+  items: z.array(IngestionJobWithDocSchema),
+  total: z.number(),
+  page: z.number(),
+  page_size: z.number(),
+});
+
+export const ReviewRecordSchema = z.object({
+  id: z.string(),
+  document_id: z.string(),
+  reviewer_id: z.string().nullable(),
+  decision: z.string(),
+  notes: z.string().nullable(),
+  reviewed_metadata: z.record(z.unknown()).nullable(),
+  created_at: z.string(),
+});
+
+export const DocumentSummarySchema = z.object({
+  id: z.string(),
+  source_id: z.string(),
+  doc_type: DocumentTypeSchema,
+  authority_level: AuthorityLevelSchema,
+  title: z.string(),
+  language: z.string(),
+  original_filename: z.string(),
+  mime_type: z.string(),
+  file_size_bytes: z.number(),
+  sha256: z.string(),
+  source_url: z.string().nullable(),
+  retrieved_at: z.string(),
+  status: DocumentStatusSchema,
+  version: z.number(),
+  supersedes_document_id: z.string().nullable(),
+  page_count: z.number().nullable(),
+  ocr_used: z.boolean(),
+  ocr_confidence: z.number().nullable(),
+  extraction_warnings: z.array(z.string()).nullable(),
+  published_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export const DocumentDetailSchema = DocumentSummarySchema.extend({
+  extracted_text: z.string().nullable(),
+  metadata_json: z.record(z.unknown()).nullable(),
+  jobs: z.array(IngestionJobSchema),
+  reviews: z.array(ReviewRecordSchema),
+});
+
+export const PaginatedDocumentsSchema = z.object({
+  items: z.array(DocumentSummarySchema),
+  total: z.number(),
+  page: z.number(),
+  page_size: z.number(),
+});
+
+export const DocumentUploadResponseSchema = z.object({
+  document: DocumentSummarySchema,
+  job: IngestionJobSchema,
+});
+
 export const ErrorEnvelopeSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -135,6 +265,16 @@ export type MFASetupResponse = z.infer<typeof MFASetupResponseSchema>;
 export type AdminOverviewResponse = z.infer<typeof AdminOverviewSchema>;
 export type PaginatedUsersResponse = z.infer<typeof PaginatedUsersSchema>;
 export type PaginatedAuditLogsResponse = z.infer<typeof PaginatedAuditLogsSchema>;
+export type SourceKind = z.infer<typeof SourceKindSchema>;
+export type DocumentType = z.infer<typeof DocumentTypeSchema>;
+export type DocumentStatus = z.infer<typeof DocumentStatusSchema>;
+export type SourceItem = z.infer<typeof SourceSchema>;
+export type PaginatedSourcesResponse = z.infer<typeof PaginatedSourcesSchema>;
+export type PaginatedJobsResponse = z.infer<typeof PaginatedJobsSchema>;
+export type DocumentSummary = z.infer<typeof DocumentSummarySchema>;
+export type DocumentDetail = z.infer<typeof DocumentDetailSchema>;
+export type PaginatedDocumentsResponse = z.infer<typeof PaginatedDocumentsSchema>;
+export type DocumentUploadResponse = z.infer<typeof DocumentUploadResponseSchema>;
 
 let inMemoryCsrfToken: string | null = null;
 
@@ -190,7 +330,7 @@ async function requestJson<T>(
     Accept: "application/json",
   };
 
-  if (options.body !== undefined) {
+  if (options.body !== undefined && !(options.body instanceof FormData)) {
     headers["Content-Type"] = "application/json";
   }
 
@@ -201,11 +341,18 @@ async function requestJson<T>(
     }
   }
 
+  const bodyPayload =
+    options.body === undefined
+      ? undefined
+      : options.body instanceof FormData
+        ? options.body
+        : JSON.stringify(options.body);
+
   const response = await fetch(`${API_BASE}${path}`, {
     method,
     credentials: "include",
     headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    body: bodyPayload,
   });
 
   if (!response.ok && !(options.allowDegradedStatus && response.status === 503)) {
@@ -350,4 +497,104 @@ export function fetchAdminAuditLogs(
     `/admin/audit-logs?page=${page}&page_size=${pageSize}`,
     PaginatedAuditLogsSchema
   );
+}
+
+export function fetchAdminSources(page = 1, pageSize = 50): Promise<PaginatedSourcesResponse> {
+  return requestJson(`/admin/sources?page=${page}&page_size=${pageSize}`, PaginatedSourcesSchema);
+}
+
+export function createAdminSource(payload: {
+  name: string;
+  source_kind: SourceKind;
+  base_url: string;
+  licence: string;
+  terms_note?: string;
+  requires_permission_record: boolean;
+}): Promise<SourceItem> {
+  return requestJson("/admin/sources", SourceSchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function uploadAdminDocument(formData: FormData): Promise<DocumentUploadResponse> {
+  return requestJson("/admin/ingestion/upload", DocumentUploadResponseSchema, {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function fetchIngestionJobs(page = 1, pageSize = 25): Promise<PaginatedJobsResponse> {
+  return requestJson(
+    `/admin/ingestion/jobs?page=${page}&page_size=${pageSize}`,
+    PaginatedJobsSchema
+  );
+}
+
+export function fetchReviewQueue(
+  statusFilter = "pending",
+  page = 1,
+  pageSize = 25
+): Promise<PaginatedDocumentsResponse> {
+  return requestJson(
+    `/admin/review-queue?status=${encodeURIComponent(statusFilter)}&page=${page}&page_size=${pageSize}`,
+    PaginatedDocumentsSchema
+  );
+}
+
+export function fetchDocumentDetail(documentId: string): Promise<DocumentDetail> {
+  return requestJson(`/admin/documents/${documentId}`, DocumentDetailSchema);
+}
+
+export function getDocumentOriginalUrl(documentId: string): string {
+  return `${API_BASE}/admin/documents/${documentId}/original`;
+}
+
+export function approveReviewDocument(
+  documentId: string,
+  payload: {
+    publish_immediately: boolean;
+    title?: string;
+    language?: string;
+    extracted_text?: string;
+    notes?: string;
+  }
+): Promise<DocumentSummary> {
+  return requestJson(`/admin/review/${documentId}/approve`, DocumentSummarySchema, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function rejectReviewDocument(
+  documentId: string,
+  notes: string
+): Promise<DocumentSummary> {
+  return requestJson(`/admin/review/${documentId}/reject`, DocumentSummarySchema, {
+    method: "POST",
+    body: { notes },
+  });
+}
+
+export function withdrawDocument(documentId: string, notes: string): Promise<DocumentSummary> {
+  return requestJson(`/admin/documents/${documentId}/withdraw`, DocumentSummarySchema, {
+    method: "POST",
+    body: { notes },
+  });
+}
+
+export function searchApprovedDocuments(params: {
+  q?: string;
+  doc_type?: DocumentType | "";
+  page?: number;
+}): Promise<PaginatedDocumentsResponse> {
+  const qs = new URLSearchParams();
+  if (params.q?.trim()) {
+    qs.set("q", params.q.trim());
+  }
+  if (params.doc_type) {
+    qs.set("doc_type", params.doc_type);
+  }
+  qs.set("page", String(params.page ?? 1));
+  return requestJson(`/legal/documents?${qs.toString()}`, PaginatedDocumentsSchema);
 }

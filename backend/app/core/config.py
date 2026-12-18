@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     S3_BUCKET: str = "bharatlaw-dev"
     S3_REGION: str = "ap-south-1"
     LOCAL_STORAGE_PATH: str = "./data/local_storage"
+    MAX_INGESTION_FILE_BYTES: int = 50 * 1024 * 1024
+    INGESTION_RUN_SYNC: bool = True
+    OCR_CONFIDENCE_THRESHOLD: float = 75.0
 
     LLM_PROVIDER: Literal["ollama", "vllm", "llama_cpp"] = "ollama"
     LLM_BASE_URL: str = "http://localhost:11434"

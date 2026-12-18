@@ -237,4 +237,124 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       expect(screen.getByRole("status")).toHaveTextContent(/Complete email verification/i);
     });
   });
+
+  it("renders approved corpus records with primary and secondary labels in Corpus Library", async () => {
+    window.history.pushState({}, "", "/library");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ code: "unauthenticated", message: "Auth required", request_id: "1" }),
+            { status: 401, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.includes("/legal/documents")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              items: [
+                {
+                  id: "33333333-3333-3333-3333-333333333333",
+                  source_id: "44444444-4444-4444-4444-444444444444",
+                  doc_type: "constitution",
+                  authority_level: "primary",
+                  title: "Constitution Article 21",
+                  language: "en",
+                  original_filename: "art21.pdf",
+                  mime_type: "application/pdf",
+                  file_size_bytes: 1200,
+                  sha256: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+                  source_url: "https://legislative.gov.in/",
+                  retrieved_at: "2026-12-18T12:00:00Z",
+                  status: "published",
+                  version: 1,
+                  supersedes_document_id: null,
+                  page_count: 1,
+                  ocr_used: false,
+                  ocr_confidence: null,
+                  extraction_warnings: [],
+                  published_at: "2026-12-18T12:05:00Z",
+                  created_at: "2026-12-18T12:00:00Z",
+                  updated_at: "2026-12-18T12:05:00Z",
+                },
+                {
+                  id: "55555555-5555-5555-5555-555555555555",
+                  source_id: "66666666-6666-6666-6666-666666666666",
+                  doc_type: "book",
+                  authority_level: "secondary",
+                  title: "Licensed Constitutional Commentary",
+                  language: "en",
+                  original_filename: "book.txt",
+                  mime_type: "text/plain",
+                  file_size_bytes: 800,
+                  sha256: "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+                  source_url: null,
+                  retrieved_at: "2026-12-18T12:00:00Z",
+                  status: "approved",
+                  version: 1,
+                  supersedes_document_id: null,
+                  page_count: 1,
+                  ocr_used: false,
+                  ocr_confidence: null,
+                  extraction_warnings: [],
+                  published_at: null,
+                  created_at: "2026-12-18T12:00:00Z",
+                  updated_at: "2026-12-18T12:05:00Z",
+                },
+              ],
+              total: 2,
+              page: 1,
+              page_size: 20,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Constitution Article 21")).toBeInTheDocument();
+      expect(screen.getByText("Primary Authority")).toBeInTheDocument();
+      expect(screen.getByText("Secondary Source")).toBeInTheDocument();
+    });
+  });
+
+  it("blocks normal user from Admin Ingestion page with 403 notice", async () => {
+    window.history.pushState({}, "", "/admin/ingestion");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: {
+                id: "11111111-1111-1111-1111-111111111111",
+                email: "citizen@example.com",
+                full_name: "Citizen User",
+                role: "user",
+                status: "active",
+                mfa_enabled: false,
+                email_verified_at: "2026-12-18T10:00:00Z",
+                created_at: "2026-12-18T10:00:00Z",
+              },
+              csrf_token: "csrf-123",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/403 — Access Denied/i);
+    });
+  });
 });

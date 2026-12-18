@@ -127,7 +127,17 @@ def test_alembic_upgrade_and_downgrade_roundtrip(tmp_path: Path) -> None:
     command.upgrade(alembic_cfg, "head")
     engine = create_engine(f"sqlite+pysqlite:///{db_path}")
     tables = set(inspect(engine).get_table_names())
-    assert {"system_metadata", "users", "sessions", "auth_tokens", "audit_logs"}.issubset(tables)
+    assert {
+        "system_metadata",
+        "users",
+        "sessions",
+        "auth_tokens",
+        "audit_logs",
+        "sources",
+        "documents",
+        "ingestion_jobs",
+        "reviews",
+    }.issubset(tables)
 
     command.downgrade(alembic_cfg, "base")
     assert inspect(engine).get_table_names() == ["alembic_version"]

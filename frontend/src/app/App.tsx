@@ -4,10 +4,13 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Layout } from "../components/Layout";
 import { AuthProvider } from "../lib/authContext";
 import { createQueryClient } from "../lib/queryClient";
+import { AdminIngestionPage } from "../pages/AdminIngestionPage";
 import { AdminPage } from "../pages/AdminPage";
+import { AdminReviewDetailPage } from "../pages/AdminReviewDetailPage";
 import { DashboardPage } from "../pages/DashboardPage";
 import { ForgotPasswordPage } from "../pages/ForgotPasswordPage";
 import { HomePage } from "../pages/HomePage";
+import { LegalDocumentsPage } from "../pages/LegalDocumentsPage";
 import { LoginPage } from "../pages/LoginPage";
 import { PrivacyPage } from "../pages/PrivacyPage";
 import { ResetPasswordPage } from "../pages/ResetPasswordPage";
@@ -31,6 +34,7 @@ export function App({ queryClient }: AppProps) {
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/status" element={<StatusPage />} />
+              <Route path="/library" element={<LegalDocumentsPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />
               <Route path="/login" element={<LoginPage />} />
@@ -40,6 +44,8 @@ export function App({ queryClient }: AppProps) {
               <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/admin" element={<AdminPage />} />
+              <Route path="/admin/ingestion" element={<AdminIngestionPage />} />
+              <Route path="/admin/review/:documentId" element={<AdminReviewDetailPage />} />
             </Routes>
           </Layout>
         </BrowserRouter>

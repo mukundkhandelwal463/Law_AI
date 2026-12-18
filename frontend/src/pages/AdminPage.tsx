@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import {
   ApiClientError,
   fetchAdminAuditLogs,
@@ -112,14 +112,22 @@ export function AdminPage() {
 
   return (
     <div className="space-y-8">
-      <div className="rounded-2xl border border-navy-800 bg-navy-900 p-6 text-white">
-        <p className="text-xs uppercase tracking-wider text-gold-400">Admin Control Centre</p>
-        <h1 className="mt-1 font-serif text-2xl font-semibold">
-          Governance, Roles &amp; Audit Logs
-        </h1>
-        <p className="mt-1 text-sm text-slate-300">
-          Signed in as {user.email} ({user.role}). Official corpus ingestion opens in Phase 2.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-navy-800 bg-navy-900 p-6 text-white">
+        <div>
+          <p className="text-xs uppercase tracking-wider text-gold-400">Admin Control Centre</p>
+          <h1 className="mt-1 font-serif text-2xl font-semibold">
+            Governance, Roles &amp; Audit Logs
+          </h1>
+          <p className="mt-1 text-sm text-slate-300">
+            Signed in as {user.email} ({user.role}).
+          </p>
+        </div>
+        <Link
+          to="/admin/ingestion"
+          className="rounded-lg bg-gold-500 px-4 py-2 text-xs font-semibold text-navy-950 hover:bg-gold-400"
+        >
+          Ingestion &amp; Review Queue
+        </Link>
       </div>
 
       {actionError && (

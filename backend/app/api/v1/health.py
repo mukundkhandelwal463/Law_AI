@@ -20,6 +20,7 @@ from app.core.adapters import (
 from app.core.config import Settings, get_settings
 from app.db.base import SystemMetadata
 from app.db.session import check_database_health, get_db
+from app.ingestion.models import SEARCHABLE_DOCUMENT_STATUSES, Document, DocumentType
 from app.schemas.system import (
     CorpusCounts,
     HealthResponse,
@@ -133,9 +134,23 @@ def get_system_status(
     db: Annotated[Session, Depends(get_db)],
 ) -> SystemStatusResponse:
     """Expose honest phase status, zero-mock corpus counts, and required notices."""
-    # Verify metadata query works on migrated DBs; ignore if DB has not migrated yet.
+    # Query real published/approved corpus counts; fall back to zeros if unmigrated.
+    counts = {
+        DocumentType.CONSTITUTION.value: 0,
+        DocumentType.LEGISLATION.value: 0,
+        DocumentType.JUDGMENT.value: 0,
+        DocumentType.BOOK.value: 0,
+    }
     try:
         db.execute(select(func.count()).select_from(SystemMetadata)).scalar_one()
+        rows = db.execute(
+            select(Document.doc_type, func.count())
+            .where(Document.status.in_(SEARCHABLE_DOCUMENT_STATUSES))
+            .group_by(Document.doc_type)
+        ).all()
+        for doc_type_val, count_val in rows:
+            if doc_type_val in counts:
+                counts[doc_type_val] = int(count_val)
     except SQLAlchemyError:
         pass
 
@@ -146,10 +161,10 @@ def get_system_status(
         offline_ready_architecture=True,
         llm_mode=f"self-hosted ({settings.LLM_PROVIDER})",
         corpus_counts=CorpusCounts(
-            constitution_articles=0,
-            legislation_acts=0,
-            judgments=0,
-            books=0,
+            constitution_articles=counts[DocumentType.CONSTITUTION.value],
+            legislation_acts=counts[DocumentType.LEGISLATION.value],
+            judgments=counts[DocumentType.JUDGMENT.value],
+            books=counts[DocumentType.BOOK.value],
         ),
         modules=[
             ModuleStatusItem(
@@ -170,7 +185,7 @@ def get_system_status(
                 key="ingestion",
                 name="Admin Document Ingestion & Review Queue",
                 phase=2,
-                status="planned",
+                status="active",
                 summary="SHA-256 dedup, extraction/OCR confidence check, and human approval gate.",
             ),
             ModuleStatusItem(

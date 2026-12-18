@@ -4,13 +4,15 @@ from collections.abc import Generator
 from pathlib import Path
 
 import app.auth.models  # noqa: F401
+import app.ingestion.models  # noqa: F401
 import pytest
 from app.api.v1.health import collect_readiness_checks
 from app.auth.email_service import DevOutboxEmailAdapter, EmailAdapter, get_email_adapter
 from app.auth.rate_limit import RateLimiter, get_rate_limiter
-from app.core.adapters import AdapterHealth
+from app.core.adapters import AdapterHealth, LocalFilesystemObjectStorage, ObjectStorage
 from app.db.base import Base
 from app.db.session import get_db
+from app.ingestion.service import get_object_storage
 from app.main import create_app
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -54,12 +56,14 @@ def test_rate_limiter() -> RateLimiter:
 
 @pytest.fixture()
 def client(
+    tmp_path: Path,
     test_db_session: Session,
     dev_email_outbox: DevOutboxEmailAdapter,
     test_rate_limiter: RateLimiter,
 ) -> Generator[TestClient, None, None]:
-    """FastAPI TestClient wired to an isolated test database, email outbox, and limiter."""
+    """FastAPI TestClient wired to isolated DB, local storage, email outbox, and limiter."""
     app = create_app()
+    storage = LocalFilesystemObjectStorage(tmp_path / "object_store")
 
     def override_get_db() -> Generator[Session, None, None]:
         yield test_db_session
@@ -69,6 +73,9 @@ def client(
 
     def override_rate_limiter() -> RateLimiter:
         return test_rate_limiter
+
+    def override_storage() -> ObjectStorage:
+        return storage
 
     async def override_readiness() -> dict[str, AdapterHealth]:
         return {
@@ -81,6 +88,7 @@ def client(
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_email_adapter] = override_email_adapter
     app.dependency_overrides[get_rate_limiter] = override_rate_limiter
+    app.dependency_overrides[get_object_storage] = override_storage
     app.dependency_overrides[collect_readiness_checks] = override_readiness
 
     with TestClient(app) as test_client:
