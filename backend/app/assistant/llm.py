@@ -59,11 +59,14 @@ class OpenWeightHTTPProvider(LLMProvider):
         base_url: str,
         model_name: str,
         timeout_seconds: float = 30.0,
+        offline_fallback: bool = False,
     ) -> None:
         self.provider = provider
         self.base_url = validate_self_hosted_url(base_url)
         self.model_name = model_name
         self.timeout_seconds = timeout_seconds
+        self._offline_fallback = offline_fallback
+        self._fallback = LocalGroundedSynthesisLLMProvider()
 
     async def health_check(self) -> AdapterHealth:
         probe_path = "/api/tags" if self.provider == "ollama" else "/v1/models"
@@ -88,12 +91,36 @@ class OpenWeightHTTPProvider(LLMProvider):
                 detail=f"Unreachable ({type(exc).__name__})",
             )
 
+    async def _discover_ollama_model(self, client: httpx.AsyncClient) -> str | None:
+        """Pick an installed local Ollama model when the default tag is not pulled."""
+        try:
+            tags_resp = await client.get(f"{self.base_url}/api/tags")
+            if tags_resp.status_code != 200:
+                return None
+            models = [
+                str(m.get("name", ""))
+                for m in (tags_resp.json().get("models") or [])
+                if isinstance(m, dict) and m.get("name")
+            ]
+            if not models:
+                return None
+            for preferred in (
+                "qwen2.5:1.5b",
+                "qwen2.5:3b",
+                "qwen2.5:7b-instruct",
+                "qwen3.5:latest",
+            ):
+                if preferred in models:
+                    return preferred
+            return models[0]
+        except httpx.HTTPError:
+            return None
+
     async def generate(self, system_prompt: str, user_prompt: str) -> str:
-        async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-            if self.provider == "ollama":
-                resp = await client.post(
-                    f"{self.base_url}/api/chat",
-                    json={
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                if self.provider == "ollama":
+                    req_body = {
                         "model": self.model_name,
                         "stream": False,
                         "format": "json",
@@ -102,33 +129,43 @@ class OpenWeightHTTPProvider(LLMProvider):
                             {"role": "system", "content": system_prompt},
                             {"role": "user", "content": user_prompt},
                         ],
+                    }
+                    resp = await client.post(f"{self.base_url}/api/chat", json=req_body)
+                    if resp.status_code == 404:
+                        alt_model = await self._discover_ollama_model(client)
+                        if alt_model and alt_model != self.model_name:
+                            self.model_name = alt_model
+                            req_body["model"] = alt_model
+                            resp = await client.post(f"{self.base_url}/api/chat", json=req_body)
+                    resp.raise_for_status()
+                    payload = resp.json()
+                    message = payload.get("message") or {}
+                    return str(message.get("content", ""))
+
+                # vLLM & llama.cpp expose OpenAI-compatible private /v1/chat/completions
+                resp = await client.post(
+                    f"{self.base_url}/v1/chat/completions",
+                    json={
+                        "model": self.model_name,
+                        "temperature": 0.1,
+                        "stream": False,
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
                     },
                 )
                 resp.raise_for_status()
                 payload = resp.json()
-                message = payload.get("message") or {}
-                return str(message.get("content", ""))
-
-            # vLLM & llama.cpp expose OpenAI-compatible private /v1/chat/completions
-            resp = await client.post(
-                f"{self.base_url}/v1/chat/completions",
-                json={
-                    "model": self.model_name,
-                    "temperature": 0.1,
-                    "stream": False,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                },
-            )
-            resp.raise_for_status()
-            payload = resp.json()
-            choices = payload.get("choices") or []
-            if not choices:
-                return ""
-            msg = choices[0].get("message") or {}
-            return str(msg.get("content", ""))
+                choices = payload.get("choices") or []
+                if not choices:
+                    return ""
+                msg = choices[0].get("message") or {}
+                return str(msg.get("content", ""))
+        except httpx.HTTPError:
+            if self._offline_fallback:
+                return await self._fallback.generate(system_prompt, user_prompt)
+            raise
 
     async def stream(self, system_prompt: str, user_prompt: str) -> AsyncIterator[str]:
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
@@ -307,7 +344,7 @@ class LocalGroundedSynthesisLLMProvider(LLMProvider):
 
 
 def get_llm_provider(settings: Settings) -> LLMProvider:
-    """Resolve configured self-hosted LLM provider (local grounded synthesizer in test/offline)."""
+    """Resolve configured self-hosted LLM provider (offline mode falls back cleanly if down)."""
     if settings.APP_ENV == "test" or not settings.LLM_BASE_URL.strip():
         return LocalGroundedSynthesisLLMProvider()
     return OpenWeightHTTPProvider(
@@ -315,4 +352,5 @@ def get_llm_provider(settings: Settings) -> LLMProvider:
         base_url=settings.LLM_BASE_URL,
         model_name=settings.LLM_MODEL,
         timeout_seconds=settings.LLM_TIMEOUT_SECONDS,
+        offline_fallback=(settings.APP_MODE == "offline"),
     )

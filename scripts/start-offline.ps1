@@ -24,6 +24,7 @@ $backendEnv = @"
 `$env:OBJECT_STORAGE_BACKEND='local'
 `$env:LOCAL_STORAGE_PATH='$storageDir'
 `$env:ALLOWED_ORIGINS='http://localhost:5173,http://127.0.0.1:5173'
+`$env:LLM_MODEL='qwen2.5:1.5b'
 `$env:INGESTION_RUN_SYNC='true'
 Set-Location '$backendDir'
 & '$venvPython' -m uvicorn app.main:app --host 127.0.0.1 --port 8000
