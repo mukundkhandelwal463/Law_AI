@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "BharatLaw AI — Offline Windows Edition",
         "width": 1360,
         "height": 860,
@@ -21,11 +22,23 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000;"
+      "csp": "default-src 'self' http://127.0.0.1:8000; script-src 'self' http://127.0.0.1:8000; style-src 'self' 'unsafe-inline' http://127.0.0.1:8000; img-src 'self' data: blob: http://127.0.0.1:8000; font-src 'self' data: http://127.0.0.1:8000; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000;"
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["msi", "nsis"]
+    "targets": ["msi", "nsis"],
+    "externalBin": ["binaries/bharatlaw-backend"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
   }
 }

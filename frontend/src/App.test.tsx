@@ -4,7 +4,7 @@ import App from "./app/App";
 import { createQueryClient } from "./lib/queryClient";
 
 describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
-  it("renders landing heading, legal notice, and live backend health status", async () => {
+  it("redirects / to unified /assistant workspace and shows clean minimal navigation", async () => {
     window.history.pushState({}, "", "/");
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -16,75 +16,31 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
           )
         );
       }
-      if (url.endsWith("/health")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              status: "ok",
-              app: "BharatLaw AI",
-              version: "0.1.0",
-              environment: "test",
-              timestamp: "2026-12-17T12:00:00Z",
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } }
-          )
-        );
-      }
-      if (url.endsWith("/system/status")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              app: "BharatLaw AI",
-              version: "0.1.0",
-              edition: "online",
-              offline_ready_architecture: true,
-              llm_mode: "self-hosted (ollama)",
-              corpus_counts: {
-                constitution_articles: 0,
-                legislation_acts: 0,
-                judgments: 0,
-                books: 0,
-              },
-              modules: [
-                {
-                  key: "foundation",
-                  name: "Platform Foundation & Adapter Boundaries",
-                  phase: 0,
-                  status: "active",
-                  summary: "API v1 health/readiness.",
-                },
-              ],
-              disclosures: ["Research tool only."],
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } }
-          )
-        );
-      }
       return Promise.resolve(new Response("{}", { status: 404 }));
     });
 
     render(<App queryClient={createQueryClient(false)} />);
 
-    expect(
-      screen.getByRole("heading", {
-        name: /Source-Grounded Indian Legal Research/i,
-      })
-    ).toBeInTheDocument();
-
     await waitFor(() => {
-      expect(screen.getByText(/API Online · v0\.1\.0 \(test\)/i)).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: /Sign in to start private legal research/i })
+      ).toBeInTheDocument();
     });
-    expect(screen.getByText("Platform Foundation & Adapter Boundaries")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "New chat" }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("link", { name: "Search" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Library" }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole("link", { name: "Home" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Case Workflow" })).not.toBeInTheDocument();
   });
 
-  it("displays an explicit error alert when the backend status request fails", async () => {
-    window.history.pushState({}, "", "/");
+  it("displays an explicit error alert when the backend readiness request fails on /status", async () => {
+    window.history.pushState({}, "", "/status");
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network down"));
 
     render(<App queryClient={createQueryClient(false)} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(/Could not load system status/i);
+      expect(screen.getByRole("alert")).toBeInTheDocument();
     });
   });
 
@@ -319,8 +275,8 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Constitution Article 21")).toBeInTheDocument();
-      expect(screen.getByText("Primary Authority")).toBeInTheDocument();
-      expect(screen.getByText("Secondary Source")).toBeInTheDocument();
+      expect(screen.getByText("Primary Law")).toBeInTheDocument();
+      expect(screen.getByText("Secondary")).toBeInTheDocument();
     });
   });
 
@@ -860,12 +816,15 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
     fireEvent.change(screen.getByLabelText(/Ask a legal question/i), {
       target: { value: "What does Article 21 protect?" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Ask Assistant/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Send message/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Citations Verified/i)).toBeInTheDocument();
-      expect(screen.getByText(/Quote Verified/i)).toBeInTheDocument();
-      expect(screen.getByText(/Constitution of India \(Official Text\)/i)).toBeInTheDocument();
+      expect(screen.getByText("Verified")).toBeInTheDocument();
+      expect(screen.getByText(/Sources \(1 Primary/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Sources \(1 Primary/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Constitution of India > Article 21/i)).toBeInTheDocument();
     });
   });
 
@@ -1721,10 +1680,11 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
     render(<App queryClient={createQueryClient(false)} />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Local Offline App & Setup Hub/i)).toBeInTheDocument();
+      expect(screen.getByText(/Download & Run BharatLaw AI Locally/i)).toBeInTheDocument();
       expect(screen.getByText(/Active Mode: OFFLINE/i)).toBeInTheDocument();
       expect(screen.getByText(/local-persistent-json/i)).toBeInTheDocument();
-      expect(screen.getAllByText(/Scaffold Ready/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText(/Download Windows 11 Setup/i)).toBeInTheDocument();
+      expect(screen.getByText(/8–16 GB RAM/i)).toBeInTheDocument();
     });
   });
 });

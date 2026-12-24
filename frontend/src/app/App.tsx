@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "../components/Layout";
 import { AuthProvider } from "../lib/authContext";
 import { createQueryClient } from "../lib/queryClient";
@@ -18,7 +18,6 @@ import { CaseWorkspacePage } from "../pages/CaseWorkspacePage";
 import { ConstitutionPage } from "../pages/ConstitutionPage";
 import { DashboardPage } from "../pages/DashboardPage";
 import { ForgotPasswordPage } from "../pages/ForgotPasswordPage";
-import { HomePage } from "../pages/HomePage";
 import { JudgmentDetailPage } from "../pages/JudgmentDetailPage";
 import { JudgmentSearchPage } from "../pages/JudgmentSearchPage";
 import { LegalDocumentsPage } from "../pages/LegalDocumentsPage";
@@ -46,9 +45,10 @@ export function App({ queryClient }: AppProps) {
         <BrowserRouter>
           <Layout>
             <Routes>
-              <Route path="/" element={<HomePage />} />
+              <Route path="/" element={<Navigate to="/assistant" replace />} />
               <Route path="/research" element={<LegalResearchPage />} />
               <Route path="/assistant" element={<AssistantPage />} />
+              <Route path="/workflow" element={<Navigate to="/assistant" replace />} />
               <Route path="/status" element={<StatusPage />} />
               <Route path="/constitution" element={<ConstitutionPage />} />
               <Route path="/legislation" element={<LegislationPage />} />

@@ -2235,3 +2235,223 @@ export function importOfflineSignedPackage(formData: FormData): Promise<OfflineI
     body: formData,
   });
 }
+
+export function renameChatSession(sessionId: string, title: string): Promise<ChatSessionSummary> {
+  return requestJson(`/chat/sessions/${sessionId}`, ChatSessionSummarySchema, {
+    method: "PATCH",
+    body: { title },
+  });
+}
+
+export async function deleteChatSession(sessionId: string): Promise<void> {
+  const headers: Record<string, string> = {};
+  const csrf = readCsrfCookie() ?? inMemoryCsrfToken;
+  if (csrf) {
+    headers["X-CSRF-Token"] = csrf;
+  }
+  const response = await fetch(`${API_BASE}/chat/sessions/${sessionId}`, {
+    method: "DELETE",
+    credentials: "include",
+    headers,
+  });
+  if (!response.ok) {
+    throw new ApiClientError("Failed to delete chat session.", response.status, "delete_failed");
+  }
+}
+
+export const LocalCorpusUploadResultSchema = z.object({
+  document_id: z.string(),
+  title: z.string(),
+  chunks_added: z.number(),
+  duplicate: z.boolean(),
+  warnings: z.array(z.string()),
+});
+
+export type LocalCorpusUploadResult = z.infer<typeof LocalCorpusUploadResultSchema>;
+
+export function uploadLocalCorpusDocument(formData: FormData): Promise<LocalCorpusUploadResult> {
+  return requestJson("/offline/corpus/upload", LocalCorpusUploadResultSchema, {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function getOfflineBundleDownloadUrl(): string {
+  return `${API_BASE}/offline/installer/bundle`;
+}
+
+export function getOfflineSftExportUrl(maxRows = 500): string {
+  return `${API_BASE}/offline/corpus/export-sft?max_rows=${maxRows}`;
+}
+
+// ---------------------------------------------------------------------------
+// 3-Agent Legal Workflow (Intake -> Hybrid RAG & Solver -> Sketch Flowcharts)
+// ---------------------------------------------------------------------------
+
+export const Agent1IntakeSchema = z.object({
+  title: z.string(),
+  cleaned_summary: z.string(),
+  incident_date: z.string().nullable(),
+  incident_date_source: z.string().nullable(),
+  criminal_regime: z.enum([
+    "BNS_BNSS_BSA_2023",
+    "IPC_CRPC_IEA_1872",
+    "UNSPECIFIED_DATE",
+    "NON_CRIMINAL",
+  ]),
+  regime_explanation: z.string(),
+  legal_domains: z.array(
+    z.enum(["constitution_public", "criminal_procedure", "civil_corporate", "tax_financial"])
+  ),
+  detected_issues: z.array(z.string()),
+  sub_queries: z.array(z.string()),
+  missing_facts: z.array(z.string()),
+  uploaded_pdf_filename: z.string().nullable(),
+  uploaded_pdf_pages: z.number(),
+  prompt_injection_warning: z.boolean(),
+  warnings: z.array(z.string()),
+});
+
+export const WorkflowCitationSchema = z.object({
+  chunk_id: z.string(),
+  document_id: z.string(),
+  title: z.string(),
+  source_type: z.string(),
+  authority_level: z.enum(["primary", "secondary"]),
+  heading_path: z.string(),
+  citation_label: z.string().nullable(),
+  quoted_text: z.string(),
+  quote_verified: z.boolean(),
+  source_url: z.string().nullable(),
+});
+
+export const SimilarCaseBriefSchema = z.object({
+  chunk_id: z.string(),
+  title: z.string(),
+  heading_path: z.string(),
+  bucket: z.enum(["favourable", "unfavourable", "mixed"]),
+  excerpt: z.string(),
+  authority_level: z.enum(["primary", "secondary"]),
+  source_url: z.string().nullable(),
+  case_title: z.string().nullable().optional(),
+  neutral_citation: z.string().nullable().optional(),
+  decision_date: z.string().nullable().optional(),
+  bench: z.string().nullable().optional(),
+  outcome_label: z.string().nullable().optional(),
+  issue_summary: z.string().nullable().optional(),
+  how_decided: z.string().nullable().optional(),
+  lesson_for_this_case: z.string().nullable().optional(),
+});
+
+export const LicensedBookChapterRefSchema = z.object({
+  book_title: z.string(),
+  edition_label: z.string(),
+  chapter_number: z.number(),
+  chapter_title: z.string(),
+  page_range: z.string().nullable(),
+  licence_type: z.string(),
+  authority_level: z.literal("secondary"),
+  excerpt: z.string(),
+});
+
+export const StrategyRoadmapItemSchema = z.object({
+  phase: z.string(),
+  title: z.string(),
+  legal_basis: z.string(),
+  action_steps: z.array(z.string()),
+  caution: z.string(),
+});
+
+export const Agent2AnalysisSchema = z.object({
+  model_name: z.string(),
+  verification_status: z.string(),
+  abstained: z.boolean(),
+  executive_summary: z.string(),
+  substantive_laws: z.string(),
+  procedural_analysis: z.string(),
+  evidence_analysis: z.string(),
+  defenses_and_remedies: z.string(),
+  limitations: z.string(),
+  qualitative_strength: z.enum([
+    "strongly_supported",
+    "moderately_supported",
+    "insufficient_information",
+    "significant_adverse_issues",
+  ]),
+  strength_explanation: z.string(),
+  numeric_win_probability: z.null(),
+  win_probability_policy: z.string(),
+  required_documents: z.array(z.string()),
+  strategy_roadmap: z.array(StrategyRoadmapItemSchema),
+  similar_cases_favourable: z.array(SimilarCaseBriefSchema),
+  similar_cases_unfavourable: z.array(SimilarCaseBriefSchema),
+  similar_cases_mixed: z.array(SimilarCaseBriefSchema),
+  reference_reports: z.array(WorkflowCitationSchema).optional(),
+  licensed_book_chapters: z.array(LicensedBookChapterRefSchema),
+  book_library_note: z.string(),
+  citations: z.array(WorkflowCitationSchema),
+  rejected_citations_count: z.number(),
+  unverified_quotes_stripped: z.number(),
+  warnings: z.array(z.string()),
+});
+
+export const FlowchartNodeSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  body: z.string(),
+  tone: z.enum(["cream", "amber", "sage", "sky", "rose", "slate"]),
+  col: z.number(),
+  row: z.number(),
+});
+
+export const FlowchartEdgeSchema = z.object({
+  source: z.string(),
+  target: z.string(),
+  label: z.string(),
+});
+
+export const FlowchartDiagramSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  subtitle: z.string(),
+  nodes: z.array(FlowchartNodeSchema),
+  edges: z.array(FlowchartEdgeSchema),
+  svg: z.string(),
+});
+
+export const WorkflowAnalysisResponseSchema = z.object({
+  run_id: z.string(),
+  intake: Agent1IntakeSchema,
+  analysis: Agent2AnalysisSchema,
+  flowcharts: z.array(FlowchartDiagramSchema),
+  disclaimer: z.string(),
+});
+
+export type WorkflowAnalysisResponse = z.infer<typeof WorkflowAnalysisResponseSchema>;
+export type FlowchartDiagram = z.infer<typeof FlowchartDiagramSchema>;
+
+export function runThreeAgentWorkflow(formData: FormData): Promise<WorkflowAnalysisResponse> {
+  return requestJson("/workflow/analyze", WorkflowAnalysisResponseSchema, {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export async function downloadWorkflowPdf(payload: WorkflowAnalysisResponse): Promise<Blob> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const csrf = readCsrfCookie() ?? inMemoryCsrfToken;
+  if (csrf) {
+    headers["X-CSRF-Token"] = csrf;
+  }
+  const response = await fetch(`${API_BASE}/workflow/pdf`, {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "PDF export failed.");
+    throw new ApiClientError(errText, response.status, "pdf_export_failed");
+  }
+  return response.blob();
+}

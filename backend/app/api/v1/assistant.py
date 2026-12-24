@@ -4,16 +4,19 @@ import uuid
 from dataclasses import asdict
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.assistant.llm import get_llm_provider
 from app.assistant.prompts import PROMPT_VERSION
 from app.assistant.service import (
     ask_legal_question,
+    delete_owned_chat_session,
     get_owned_chat_session,
     list_user_chat_sessions,
+    rename_owned_chat_session,
     stream_legal_question_events,
 )
 from app.auth.dependencies import get_current_user
@@ -188,3 +191,53 @@ def get_chat_session_detail(
         session=ChatSessionSummaryResponse.model_validate(session),
         messages=[ChatMessageResponse.model_validate(m) for m in session.messages],
     )
+
+
+class RenameChatSessionRequest(BaseModel):
+    """Payload to rename an owned chat session."""
+
+    title: str = Field(min_length=1, max_length=120)
+
+
+@assistant_router.patch(
+    "/chat/sessions/{session_id}",
+    response_model=ChatSessionSummaryResponse,
+    summary="Rename an owned legal assistant chat session",
+)
+def patch_chat_session(
+    session_id: uuid.UUID,
+    payload: RenameChatSessionRequest,
+    request: Request,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> ChatSessionSummaryResponse:
+    """Update title of an owned chat session."""
+    session = rename_owned_chat_session(
+        db,
+        session_id=session_id,
+        owner_id=current_user.id,
+        new_title=payload.title,
+        request_id=_request_id(request),
+    )
+    return ChatSessionSummaryResponse.model_validate(session)
+
+
+@assistant_router.delete(
+    "/chat/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete an owned legal assistant chat session",
+)
+def delete_chat_session(
+    session_id: uuid.UUID,
+    request: Request,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    """Delete an owned chat session and all stored turns."""
+    delete_owned_chat_session(
+        db,
+        session_id=session_id,
+        owner_id=current_user.id,
+        request_id=_request_id(request),
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

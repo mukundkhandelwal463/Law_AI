@@ -1,57 +1,129 @@
-import { FormEvent, KeyboardEvent, useEffect, useState } from "react";
+import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowUp,
+  BookOpen,
   Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Download,
   ExternalLink,
+  FileText,
+  GitBranch,
+  Loader2,
   PanelLeft,
-  Plus,
+  Paperclip,
   Scale,
   ShieldCheck,
+  Sparkles,
   SquarePen,
+  X,
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   ApiClientError,
   askLegalQuestion,
-  askLegalQuestionStream,
   ChatMessageItem,
+  downloadWorkflowPdf,
   fetchChatSessionDetail,
   fetchChatSessions,
+  FlowchartDiagram,
+  runThreeAgentWorkflow,
   StructuredLegalAnswer,
   VerifiedCitation,
+  WorkflowAnalysisResponse,
 } from "../lib/api";
 import { useAuth } from "../lib/useAuth";
 
-const STARTERS = [
+const CHANDIGARH_CASE = `Date of Incident: November 15, 2025.
+Facts: Late at night, 'A' broke the lock of a residential house belonging to 'B' in Chandigarh, intending to steal jewelry. Inside, 'A' was confronted by 'B', who was awake. In a panic to escape, 'A' struck 'B' on the head with an iron rod he was carrying, causing a deep fracture in 'B's skull, and fled without taking any property. 'B' survived after 25 days of hospitalization. Two days later, police arrested 'A' without a warrant based on CCTV footage and recovered the iron rod from his house based on his disclosure statement while in custody.`;
+
+const MUMBAI_CASE = `Date of Incident: August 15, 2024.
+Facts: A businessman in Mumbai issued a Rs. 45 lakh post-dated cheque toward a disputed textile supply contract. The cheque bounced on August 28, 2024 for insufficient funds. The complainant also alleges forged PDF invoices and WhatsApp confirmations and demands immediate warrantless arrest without serving written grounds of arrest. A pre-dispute defect email was already sent on August 10, 2024.`;
+
+const QA_STARTERS = [
   "What does Article 21 protect regarding personal liberty?",
-  "Does BNS 2023 or IPC 1860 apply on 2024-08-15?",
-  "Compare Section 318 BNS with Section 420 IPC",
-  "Summarize verified bail precedents in the corpus",
+  "Compare Section 318 BNS with Section 420 IPC on 2024-08-15",
 ];
 
-function CitationBlock({ citations }: { citations: VerifiedCitation[] }) {
-  const [expanded, setExpanded] = useState(true);
-  if (citations.length === 0) {
-    return null;
+const BRIEF_STARTERS = [
+  { label: "Chandigarh Case Brief (2025)", prompt: CHANDIGARH_CASE, date: "2025-11-15" },
+  { label: "Mumbai ₹45L Cheque Brief (2024)", prompt: MUMBAI_CASE, date: "2024-08-15" },
+];
+
+type BriefEntry = {
+  id: string;
+  userPrompt: string;
+  attachedFilename: string | null;
+  result: WorkflowAnalysisResponse;
+};
+
+function friendlyRegime(regime: string): string {
+  switch (regime) {
+    case "BNS_BNSS_BSA_2023":
+      return "BNS / BNSS / BSA 2023";
+    case "IPC_CRPC_IEA_1872":
+      return "IPC / CrPC / IEA 1872";
+    case "UNSPECIFIED_DATE":
+      return "Date Needed";
+    default:
+      return "Civil / Constitutional";
   }
+}
+
+function downloadSvg(content: string, filename: string) {
+  const blob = new Blob([content], { type: "image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function SketchCard({ fc }: { fc: FlowchartDiagram }) {
+  const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(fc.svg)}`;
+  return (
+    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-xs font-semibold text-[var(--text-primary)]">{fc.title}</p>
+          <p className="truncate text-[10px] text-[var(--text-muted)]">{fc.subtitle}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => downloadSvg(fc.svg, `${fc.id}.svg`)}
+          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          <Download className="h-3 w-3" aria-hidden="true" />
+          SVG
+        </button>
+      </div>
+      <div className="overflow-hidden rounded-lg border border-amber-200/30 bg-[#FCF8EE] p-1">
+        <img src={src} alt={fc.title} className="h-auto w-full rounded" />
+      </div>
+    </div>
+  );
+}
+
+function CitationBlock({ citations }: { citations: VerifiedCitation[] }) {
+  const [expanded, setExpanded] = useState(false);
+  if (citations.length === 0) return null;
 
   const primary = citations.filter((c) => c.authority_level === "primary");
   const secondary = citations.filter((c) => c.authority_level !== "primary");
 
   return (
-    <div className="mt-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3">
+    <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3">
       <button
         type="button"
         onClick={() => setExpanded((prev) => !prev)}
         className="flex w-full items-center justify-between text-left text-xs font-medium text-[var(--text-primary)]"
       >
         <span>
-          Verified Source Citations ({primary.length} Primary · {secondary.length} Secondary)
+          Sources ({primary.length} Primary · {secondary.length} Secondary)
         </span>
         {expanded ? (
           <ChevronUp className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
@@ -61,71 +133,33 @@ function CitationBlock({ citations }: { citations: VerifiedCitation[] }) {
       </button>
 
       {expanded && (
-        <div className="mt-3 space-y-2.5">
+        <div className="mt-2.5 space-y-2">
           {citations.map((cit) => {
             const isPrimary = cit.authority_level === "primary";
             return (
               <div
                 key={cit.chunk_id}
-                className={`rounded-lg border p-3 text-xs ${
-                  isPrimary
-                    ? "border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
-                    : "border-gold-500/35 bg-amber-950/20"
-                }`}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                        isPrimary
-                          ? "bg-emerald-950/80 text-emerald-300 ring-1 ring-emerald-500/30"
-                          : "bg-amber-900/50 text-amber-200 ring-1 ring-amber-500/30"
-                      }`}
-                    >
-                      {isPrimary ? "Primary Authority" : "Secondary Source"}
-                    </span>
-                    <span className="font-semibold text-[var(--text-primary)]">{cit.title}</span>
-                    {cit.citation_label && (
-                      <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[11px] text-gold-300">
-                        {cit.citation_label}
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className={`inline-flex items-center gap-1 font-medium ${
-                      cit.quote_verified ? "text-emerald-400" : "text-amber-300"
-                    }`}
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    {cit.quote_verified ? "Quote Verified" : "Unverified Quote Replaced"}
+                  <span className="font-semibold text-[var(--text-primary)]">{cit.heading_path}</span>
+                  <span className={`text-[10px] font-medium ${isPrimary ? "text-emerald-400" : "text-amber-300"}`}>
+                    {isPrimary ? "Primary" : "Secondary"}
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] text-[var(--text-muted)]">{cit.heading_path}</p>
-                <blockquote className="mt-2 border-l-2 border-gold-500/60 pl-2.5 italic text-[var(--text-secondary)]">
+                <blockquote className="mt-1.5 border-l-2 border-gold-500/60 pl-2 italic text-[var(--text-secondary)]">
                   &ldquo;{cit.quoted_text}&rdquo;
                 </blockquote>
-                <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-muted)]">
-                  {cit.para_from !== null && cit.para_to !== null && (
-                    <span>
-                      Paras {cit.para_from}–{cit.para_to}
-                    </span>
-                  )}
-                  {cit.page_from !== null && cit.page_to !== null && (
-                    <span>
-                      Pages {cit.page_from}–{cit.page_to}
-                    </span>
-                  )}
-                  {cit.source_url && (
-                    <a
-                      href={cit.source_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-gold-400 hover:underline"
-                    >
-                      Official Source <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                    </a>
-                  )}
-                </div>
+                {cit.source_url && (
+                  <a
+                    href={cit.source_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 inline-flex items-center gap-1 text-[10px] text-gold-400 hover:underline"
+                  >
+                    Official Source <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                )}
               </div>
             );
           })}
@@ -156,86 +190,47 @@ function AssistantMessageCard({ msg }: { msg: ChatMessageItem }) {
       <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-gold-400">
         <Scale className="h-3.5 w-3.5" aria-hidden="true" />
       </div>
-      <div className="min-w-0 flex-1 space-y-3">
+      <div className="min-w-0 flex-1 space-y-2.5">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="font-medium text-[var(--text-primary)]">BharatLaw AI</span>
-          {msg.model_name && (
-            <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-              {msg.model_name}
-            </span>
-          )}
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-              isAbstained || msg.verification_status === "partial_unverified_stripped"
+              isAbstained
                 ? "bg-amber-950/70 text-amber-200 ring-1 ring-amber-500/30"
                 : "bg-emerald-950/70 text-emerald-300 ring-1 ring-emerald-500/30"
             }`}
           >
-            {isAbstained
-              ? "Abstained — Insufficient Authority"
-              : msg.verification_status === "partial_unverified_stripped"
-                ? "Verified (Unverified Claims Stripped)"
-                : "Citations Verified"}
+            {isAbstained ? "Needs More Verified Sources" : "Verified"}
           </span>
         </div>
 
         {warnings.length > 0 && (
-          <div className="space-y-1 rounded-xl border border-amber-500/35 bg-amber-950/25 p-3 text-xs text-amber-200">
-            {warnings.map((w) => (
-              <p key={w} className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{w}</span>
-              </p>
-            ))}
+          <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
+            {warnings[0]}
           </div>
         )}
 
         {structured ? (
-          <div className="space-y-3 text-sm leading-relaxed text-[var(--text-primary)]">
+          <div className="space-y-2.5 text-sm leading-relaxed text-[var(--text-primary)]">
             <p className="whitespace-pre-wrap">{structured.direct_answer}</p>
-
-            <div className="grid gap-2.5 md:grid-cols-2">
+            <div className="grid gap-2 sm:grid-cols-2">
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3">
                 <h4 className="text-[10px] font-semibold uppercase tracking-wide text-gold-400">
-                  Applicable Provisions
+                  Applicable Law
                 </h4>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                   {structured.applicable_provisions}
                 </p>
               </div>
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3">
-                <h4 className="text-[10px] font-semibold uppercase tracking-wide text-gold-400">
-                  Relevant Judgments
-                </h4>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  {structured.relevant_judgments}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid gap-2.5 md:grid-cols-2">
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3">
                 <h4 className="text-[10px] font-semibold uppercase tracking-wide text-emerald-400">
-                  Current Legal Position
+                  Current Position
                 </h4>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                   {structured.current_legal_position}
                 </p>
               </div>
-              <div className="rounded-xl border border-amber-500/30 bg-amber-950/15 p-3">
-                <h4 className="text-[10px] font-semibold uppercase tracking-wide text-amber-300">
-                  Secondary Commentary
-                </h4>
-                <p className="mt-1 text-xs leading-relaxed text-amber-100/80">
-                  {structured.secondary_commentary}
-                </p>
-              </div>
             </div>
-
-            <p className="text-[11px] text-[var(--text-muted)]">
-              <ShieldCheck className="mr-1 inline h-3 w-3 text-gold-500/70" aria-hidden="true" />
-              {structured.limitations}
-            </p>
           </div>
         ) : (
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-primary)]">
@@ -249,26 +244,261 @@ function AssistantMessageCard({ msg }: { msg: ChatMessageItem }) {
   );
 }
 
+function CaseBriefBubble({ entry }: { entry: BriefEntry }) {
+  const { result } = entry;
+  const [downloading, setDownloading] = useState(false);
+  const [dlError, setDlError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"strategy" | "cases" | "flowcharts" | "docs">("strategy");
+  const allCases = [
+    ...result.analysis.similar_cases_favourable,
+    ...result.analysis.similar_cases_unfavourable,
+    ...result.analysis.similar_cases_mixed,
+  ];
+
+  async function handlePdf() {
+    setDownloading(true);
+    setDlError(null);
+    try {
+      const blob = await downloadWorkflowPdf(result);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `bharatlaw-case-brief-${result.run_id.slice(0, 8)}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setDlError(err instanceof Error ? err.message : "PDF download failed.");
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      {/* User Bubble */}
+      <div className="flex justify-end">
+        <div className="max-w-[85%] rounded-2xl bg-[var(--bg-surface)] px-4 py-2.5 text-sm text-[var(--text-primary)] ring-1 ring-[var(--border-subtle)]">
+          {entry.attachedFilename && (
+            <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full bg-gold-500/15 px-2.5 py-0.5 text-[11px] text-gold-300">
+              <Paperclip className="h-3 w-3" aria-hidden="true" />
+              {entry.attachedFilename}
+            </div>
+          )}
+          <p className="whitespace-pre-wrap text-xs leading-relaxed">
+            {entry.userPrompt || "Analyze attached case PDF and build strategy brief + flowcharts."}
+          </p>
+        </div>
+      </div>
+
+      {/* Assistant Brief Bubble */}
+      <article className="flex gap-3">
+        <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-gold-400">
+          <Scale className="h-3.5 w-3.5" aria-hidden="true" />
+        </div>
+        <div className="min-w-0 flex-1 space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">{result.intake.title}</h3>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                <span className="rounded-full bg-[var(--bg-canvas)] px-2 py-0.5 text-gold-300 ring-1 ring-[var(--border-subtle)]">
+                  {friendlyRegime(result.intake.criminal_regime)}
+                </span>
+                <span className="rounded-full bg-[var(--bg-canvas)] px-2 py-0.5 capitalize text-[var(--text-secondary)] ring-1 ring-[var(--border-subtle)]">
+                  {result.analysis.qualitative_strength.replace(/_/g, " ")}
+                </span>
+                <span className="rounded-full bg-emerald-950/70 px-2 py-0.5 text-emerald-300">
+                  {result.analysis.citations.length} verified extracts
+                </span>
+                <span className="rounded-full bg-sky-950/70 px-2 py-0.5 text-sky-300">
+                  {result.flowcharts.length} sketch flowcharts
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handlePdf()}
+              disabled={downloading}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-navy-950 transition hover:bg-emerald-400 disabled:opacity-50"
+            >
+              {downloading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              Download Brief PDF
+            </button>
+          </div>
+
+          {dlError && <p className="text-xs text-rose-300">{dlError}</p>}
+
+          <p className="rounded-lg border border-amber-500/25 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-100/90">
+            <strong>Honest strength note:</strong> {result.analysis.strength_explanation} (No fabricated win %.)
+          </p>
+
+          {/* Clean View Tabs */}
+          <div className="flex flex-wrap gap-1.5 border-b border-[var(--border-subtle)] pb-2">
+            {[
+              { id: "strategy", label: "Winning Strategy" },
+              { id: "cases", label: `Similar Cases (${allCases.length})` },
+              { id: "flowcharts", label: `Flowcharts (${result.flowcharts.length})` },
+              { id: "docs", label: `Docs & Reports (${result.analysis.required_documents.length})` },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id as typeof activeTab)}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                  activeTab === t.id
+                    ? "bg-gold-500/20 text-gold-300 ring-1 ring-gold-500/40"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {activeTab === "strategy" && (
+            <div className="space-y-2.5">
+              {result.analysis.strategy_roadmap.map((step) => (
+                <div
+                  key={step.phase}
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs"
+                >
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    {step.phase} — {step.title}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{step.legal_basis}</p>
+                  <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[var(--text-secondary)]">
+                    {step.action_steps.map((a) => (
+                      <li key={a}>{a}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeTab === "cases" && (
+            <div className="space-y-2.5">
+              {allCases.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">
+                  No directly matching judgment in the local corpus yet. Download the PDF or browse official{" "}
+                  <a href="https://scr.sci.gov.in/" target="_blank" rel="noreferrer" className="text-gold-400 underline">
+                    Supreme Court e-SCR
+                  </a>
+                  .
+                </p>
+              ) : (
+                allCases.map((sc) => (
+                  <div
+                    key={sc.chunk_id}
+                    className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {sc.case_title || sc.heading_path}
+                      </span>
+                      <span className="rounded-full bg-gold-500/15 px-2 py-0.5 text-[10px] text-gold-300">
+                        {sc.outcome_label || sc.bucket}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {[sc.neutral_citation, sc.decision_date, sc.bench].filter(Boolean).join(" · ")}
+                    </p>
+                    {sc.issue_summary && (
+                      <p className="text-[var(--text-secondary)]">
+                        <strong>Issue:</strong> {sc.issue_summary}
+                      </p>
+                    )}
+                    <p className="text-[var(--text-secondary)]">
+                      <strong>How Decided:</strong> {sc.how_decided || sc.excerpt}
+                    </p>
+                    {sc.lesson_for_this_case && (
+                      <p className="text-emerald-300/90">{sc.lesson_for_this_case}</p>
+                    )}
+                    {sc.source_url && (
+                      <a
+                        href={sc.source_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] text-sky-400 underline"
+                      >
+                        Open Official Judgment Archive <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {activeTab === "flowcharts" && (
+            <div className="space-y-3">
+              {result.flowcharts.map((fc) => (
+                <SketchCard key={fc.id} fc={fc} />
+              ))}
+            </div>
+          )}
+
+          {activeTab === "docs" && (
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                <h4 className="text-xs font-semibold text-[var(--text-primary)]">Required Documents</h4>
+                <ul className="mt-2 space-y-1.5 text-xs text-[var(--text-secondary)]">
+                  {result.analysis.required_documents.map((d) => (
+                    <li key={d} className="flex items-start gap-2">
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold-400" aria-hidden="true" />
+                      <span>{d}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                <h4 className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  Reference Reports &amp; Books
+                </h4>
+                {(result.analysis.reference_reports ?? []).map((rep) => (
+                  <div key={rep.chunk_id} className="rounded-lg border border-[var(--border-subtle)] p-2 text-[11px]">
+                    <p className="font-semibold text-[var(--text-primary)]">{rep.title}</p>
+                    <p className="mt-0.5 text-[var(--text-secondary)]">{rep.quoted_text}</p>
+                  </div>
+                ))}
+                <p className="text-[11px] text-[var(--text-muted)]">{result.analysis.book_library_note}</p>
+              </div>
+            </div>
+          )}
+        </div>
+      </article>
+    </div>
+  );
+}
+
 export function AssistantPage() {
   const { user, isLoading } = useAuth();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(
-    searchParams.get("session")
-  );
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(searchParams.get("session"));
   const [showHistory, setShowHistory] = useState(false);
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
   const [asOfDate, setAsOfDate] = useState(searchParams.get("as_of_date") ?? "");
-  const [authorityLevel, setAuthorityLevel] = useState("");
-  const [useStream, setUseStream] = useState(false);
-  const [streamPreview, setStreamPreview] = useState("");
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [caseBriefMode, setCaseBriefMode] = useState(false);
+  const [useLlm, setUseLlm] = useState(false);
+  const [briefEntries, setBriefEntries] = useState<BriefEntry[]>([]);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const sessParam = searchParams.get("session");
-    if (sessParam) setActiveSessionId(sessParam);
+    if (sessParam) {
+      setActiveSessionId(sessParam);
+      setBriefEntries([]);
+    }
     const qParam = searchParams.get("q");
     if (qParam) setQuery(qParam);
     const dateParam = searchParams.get("as_of_date");
@@ -288,11 +518,7 @@ export function AssistantPage() {
   });
 
   if (isLoading) {
-    return (
-      <div className="py-20 text-center text-sm text-[var(--text-secondary)]">
-        Loading legal AI assistant session...
-      </div>
-    );
+    return <div className="py-20 text-center text-sm text-[var(--text-secondary)]">Loading workspace…</div>;
   }
 
   if (!user) {
@@ -302,13 +528,12 @@ export function AssistantPage() {
           <Scale className="h-6 w-6" aria-hidden="true" />
         </div>
         <h1 className="text-xl font-medium text-[var(--text-primary)]">
-          Sign in to start private legal chats
+          Sign in to start private legal research
         </h1>
         <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-          Conversations are saved strictly per account using self-hosted open-weight models. You
-          can still browse laws publicly via{" "}
-          <Link to="/research" className="text-gold-400 underline">
-            Hybrid Search
+          Your chats, case PDFs, and strategy reports stay local on this computer. Browse public laws anytime in{" "}
+          <Link to="/library" className="text-gold-400 underline">
+            Library
           </Link>
           .
         </p>
@@ -330,58 +555,82 @@ export function AssistantPage() {
     );
   }
 
-  async function submitPrompt(promptOverride?: string) {
-    const text = (promptOverride ?? query).trim();
-    if (!text) return;
+  async function submitMessage(opts?: { prompt?: string; date?: string; forceBrief?: boolean }) {
+    const text = (opts?.prompt ?? query).trim();
+    const effectiveDate = (opts?.date ?? asOfDate).trim();
+    const shouldBrief = Boolean(opts?.forceBrief || pdfFile || caseBriefMode);
+
+    if (!text && !pdfFile) return;
     setError(null);
     setIsSending(true);
-    setStreamPreview("");
 
     try {
-      const payload = {
-        query: text,
-        session_id: activeSessionId ?? undefined,
-        as_of_date: asOfDate || undefined,
-        authority_level: authorityLevel || undefined,
-      };
-      const result = useStream
-        ? await askLegalQuestionStream(payload, {
-            onToken: (tok) => setStreamPreview((prev) => prev + tok),
-          })
-        : await askLegalQuestion(payload);
-
-      setQuery("");
-      setStreamPreview("");
-      setActiveSessionId(result.session_id);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["chatSessions"] }),
-        queryClient.invalidateQueries({ queryKey: ["sidebarChats"] }),
-        queryClient.invalidateQueries({ queryKey: ["chatSessionDetail", result.session_id] }),
-      ]);
+      if (shouldBrief) {
+        const fd = new FormData();
+        fd.append("prompt", text);
+        if (effectiveDate) fd.append("as_of_date", effectiveDate);
+        fd.append("use_llm", String(useLlm));
+        if (pdfFile) fd.append("file", pdfFile);
+        const result = await runThreeAgentWorkflow(fd);
+        setBriefEntries((prev) => [
+          ...prev,
+          {
+            id: result.run_id,
+            userPrompt: text,
+            attachedFilename: pdfFile?.name ?? null,
+            result,
+          },
+        ]);
+        setQuery("");
+        setPdfFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      } else {
+        const res = await askLegalQuestion({
+          query: text,
+          session_id: activeSessionId ?? undefined,
+          as_of_date: effectiveDate || undefined,
+        });
+        setQuery("");
+        setActiveSessionId(res.session_id);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["chatSessions"] }),
+          queryClient.invalidateQueries({ queryKey: ["sidebarChats"] }),
+          queryClient.invalidateQueries({ queryKey: ["chatSessionDetail", res.session_id] }),
+        ]);
+      }
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to generate grounded answer.");
+      setError(err instanceof ApiClientError ? err.message : "Could not process request.");
     } finally {
       setIsSending(false);
     }
   }
 
-  function handleFormSubmit(e: FormEvent) {
+  function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    void submitPrompt();
+    void submitMessage();
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      void submitPrompt();
+      void submitMessage();
     }
   }
 
+  function startNewChat() {
+    setActiveSessionId(null);
+    setBriefEntries([]);
+    setPdfFile(null);
+    setCaseBriefMode(false);
+    setError(null);
+  }
+
   const messages = detailQuery.data?.messages ?? [];
+  const hasContent = messages.length > 0 || briefEntries.length > 0 || isSending;
 
   return (
     <div className="flex min-h-[calc(100vh-8rem)] flex-col">
-      {/* Compact Session Controls Strip */}
+      {/* Minimal Header Strip */}
       <div className="mb-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <button
@@ -394,29 +643,28 @@ export function AssistantPage() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveSessionId(null)}
+            onClick={startNewChat}
             className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
           >
             <SquarePen className="h-3.5 w-3.5 text-gold-400" aria-hidden="true" />
-            New Chat
+            New chat
           </button>
         </div>
-        <span className="hidden text-[11px] text-[var(--text-muted)] sm:inline">
-          Primary authority ranked first · Unverified claims stripped
+        <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-400">
+          <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+          Local &amp; Private
         </span>
       </div>
 
       {showHistory && (
-        <aside
-          aria-label="Conversation history"
-          className="mb-4 flex flex-wrap gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
-        >
+        <aside className="mb-4 flex flex-wrap gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           {sessionsQuery.data?.items.map((sess) => (
             <button
               key={sess.id}
               type="button"
               onClick={() => {
                 setActiveSessionId(sess.id);
+                setBriefEntries([]);
                 setShowHistory(false);
               }}
               className={`rounded-full border px-3 py-1 text-xs transition ${
@@ -428,101 +676,162 @@ export function AssistantPage() {
               {sess.title}
             </button>
           ))}
-          {sessionsQuery.data && sessionsQuery.data.items.length === 0 && (
-            <span className="text-xs text-[var(--text-muted)]">No saved consultations yet.</span>
-          )}
         </aside>
       )}
 
       {error && (
         <div
           role="alert"
-          className="mx-auto mb-4 w-full max-w-3xl rounded-xl border border-red-400/40 bg-red-950/40 p-3.5 text-xs text-red-200"
+          className="mb-4 flex w-full items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200"
         >
-          {error}
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
         </div>
       )}
 
-      {/* Centered Reading Thread */}
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col space-y-6 pb-6">
-        {messages.length === 0 && !isSending ? (
-          <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
+      {/* Conversation Thread (Full width with 5% shell margin) */}
+      <div className="flex w-full flex-1 flex-col space-y-6 pb-6">
+        {!hasContent ? (
+          <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-gold-400">
               <Scale className="h-6 w-6" aria-hidden="true" />
             </div>
             <h1 className="text-2xl font-medium tracking-tight text-[var(--text-primary)] sm:text-3xl">
-              What legal question should we research?
+              Ask a question or upload a case PDF
             </h1>
-            <p className="mt-2 max-w-md text-xs text-[var(--text-secondary)]">
-              Every answer verifies exact quotes against approved Constitution, Act, judgment, and
-              licensed book records.
+            <p className="mt-2 max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
+              Get verified Indian laws, similar Supreme Court rulings, step-by-step lawful strategy,
+              and hand-drawn sketch flowcharts — all inside one local chat.
             </p>
-            <div className="mt-6 flex flex-wrap justify-center gap-2">
-              {STARTERS.map((s) => (
+
+            <div className="mt-6 grid w-full max-w-xl gap-2 sm:grid-cols-2">
+              {QA_STARTERS.map((s) => (
                 <button
                   key={s}
                   type="button"
-                  onClick={() => void submitPrompt(s)}
-                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs text-[var(--text-secondary)] transition hover:border-gold-500/40 hover:text-[var(--text-primary)]"
+                  onClick={() => void submitMessage({ prompt: s, forceBrief: false })}
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-left text-xs text-[var(--text-secondary)] transition hover:border-gold-500/40 hover:text-[var(--text-primary)]"
                 >
                   {s}
+                </button>
+              ))}
+              {BRIEF_STARTERS.map((b) => (
+                <button
+                  key={b.label}
+                  type="button"
+                  onClick={() =>
+                    void submitMessage({ prompt: b.prompt, date: b.date, forceBrief: true })
+                  }
+                  className="inline-flex items-center gap-2 rounded-xl border border-gold-500/30 bg-gold-500/10 px-3.5 py-2.5 text-left text-xs font-medium text-gold-200 transition hover:bg-gold-500/15"
+                >
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-gold-400" aria-hidden="true" />
+                  <span>{b.label}</span>
                 </button>
               ))}
             </div>
           </div>
         ) : (
-          messages.map((m) => <AssistantMessageCard key={m.id} msg={m} />)
+          <>
+            {messages.map((m) => (
+              <AssistantMessageCard key={m.id} msg={m} />
+            ))}
+            {briefEntries.map((entry) => (
+              <CaseBriefBubble key={entry.id} entry={entry} />
+            ))}
+          </>
         )}
 
         {isSending && (
-          <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)]">
-            <div className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-gold-400">
-              <Scale className="h-3.5 w-3.5 animate-pulse" aria-hidden="true" />
-            </div>
+          <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
+            <Loader2 className="h-4 w-4 animate-spin text-gold-400" aria-hidden="true" />
             <span>
-              {streamPreview
-                ? `Drafting (awaiting verification): ${streamPreview}`
-                : "Searching verified corpus & checking citations..."}
+              {pdfFile || caseBriefMode
+                ? "Building verified case strategy, precedents & sketch flowcharts…"
+                : "Searching local legal library & verifying citations…"}
             </span>
           </div>
         )}
       </div>
 
-      {/* Sticky Bottom ChatGPT / Codex Floating Composer */}
+      {/* Unified Floating Composer (Full width with 5% shell margin) */}
       <form
-        onSubmit={handleFormSubmit}
-        className="sticky bottom-3 mx-auto w-full max-w-3xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-2xl"
+        onSubmit={handleSubmit}
+        className="sticky bottom-3 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-2xl"
       >
+        {pdfFile && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-gold-500/30 bg-gold-500/10 px-3 py-1.5 text-xs text-gold-200">
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{pdfFile.name}</span>
+              <span className="text-[10px] text-gold-300/80">(Case Brief &amp; Flowcharts ON)</span>
+            </span>
+            <button
+              type="button"
+              aria-label="Remove attached PDF"
+              onClick={() => {
+                setPdfFile(null);
+                if (fileInputRef.current) fileInputRef.current.value = "";
+              }}
+              className="rounded p-0.5 hover:bg-gold-500/20"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         <label htmlFor="ask-query-input" className="sr-only">
-          Ask a legal question
+          Ask a legal question or describe your case
         </label>
         <textarea
           id="ask-query-input"
           rows={2}
-          required
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Message BharatLaw AI — press Enter to send, Shift+Enter for new line..."
+          placeholder="Message BharatLaw AI, paste case facts, or attach a PDF…"
           className="w-full resize-none border-0 bg-transparent px-2 py-1 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-0"
         />
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to="/cases"
-              aria-label="Upload private case document"
-              title="Open Private Case Workspace"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Attach Case PDF (FIR, Petition, Notice)"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
             >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-            </Link>
+              <Paperclip className="h-3.5 w-3.5 text-gold-400" aria-hidden="true" />
+              Attach PDF
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/pdf,.pdf"
+              className="sr-only"
+              onChange={(e) => {
+                const picked = e.target.files?.[0] ?? null;
+                setPdfFile(picked);
+                if (picked) setCaseBriefMode(true);
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={() => setCaseBriefMode((p) => !p)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition ${
+                caseBriefMode || pdfFile
+                  ? "border-gold-500/50 bg-gold-500/15 text-gold-300"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <GitBranch className="h-3 w-3" aria-hidden="true" />
+              Brief &amp; Flowcharts
+            </button>
 
             <label className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]">
               <Calendar className="h-3 w-3" aria-hidden="true" />
-              <span className="sr-only">Incident / As-Of Date</span>
+              <span className="sr-only">Incident Date</span>
               <input
-                id="ask-as-of"
                 type="date"
                 value={asOfDate}
                 onChange={(e) => setAsOfDate(e.target.value)}
@@ -530,33 +839,24 @@ export function AssistantPage() {
               />
             </label>
 
-            <select
-              id="ask-authority"
-              aria-label="Authority Scope"
-              value={authorityLevel}
-              onChange={(e) => setAuthorityLevel(e.target.value)}
-              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] focus:outline-none"
-            >
-              <option value="">All (Primary First)</option>
-              <option value="primary">Primary Only</option>
-            </select>
-
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]">
-              <input
-                type="checkbox"
-                checked={useStream}
-                onChange={(e) => setUseStream(e.target.checked)}
-                className="h-3 w-3 rounded accent-emerald-500"
-              />
-              Stream SSE
-            </label>
+            {(caseBriefMode || pdfFile) && (
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={useLlm}
+                  onChange={(e) => setUseLlm(e.target.checked)}
+                  className="h-3 w-3 rounded accent-gold-500"
+                />
+                Local AI
+              </label>
+            )}
           </div>
 
           <button
             type="submit"
-            disabled={isSending}
-            aria-label="Ask Assistant"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-emerald-600 text-white transition hover:bg-emerald-500 disabled:opacity-60"
+            disabled={isSending || (!query.trim() && !pdfFile)}
+            aria-label="Send message"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-emerald-600 text-white transition hover:bg-emerald-500 disabled:opacity-50"
           >
             <ArrowUp className="h-4 w-4" aria-hidden="true" />
           </button>

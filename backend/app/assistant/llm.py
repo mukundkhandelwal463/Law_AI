@@ -124,7 +124,7 @@ class OpenWeightHTTPProvider(LLMProvider):
                         "model": self.model_name,
                         "stream": False,
                         "format": "json",
-                        "options": {"temperature": 0.1},
+                        "options": {"temperature": 0.1, "num_predict": 1400},
                         "messages": [
                             {"role": "system", "content": system_prompt},
                             {"role": "user", "content": user_prompt},
@@ -177,7 +177,7 @@ class OpenWeightHTTPProvider(LLMProvider):
                         "model": self.model_name,
                         "stream": True,
                         "format": "json",
-                        "options": {"temperature": 0.1},
+                        "options": {"temperature": 0.1, "num_predict": 1400},
                         "messages": [
                             {"role": "system", "content": system_prompt},
                             {"role": "user", "content": user_prompt},

@@ -411,3 +411,59 @@ def get_owned_chat_session(
             status_code=403,
         )
     return session
+
+
+def rename_owned_chat_session(
+    db: Session,
+    *,
+    session_id: uuid.UUID,
+    owner_id: uuid.UUID,
+    new_title: str,
+    request_id: str = "chat-rename",
+) -> ChatSession:
+    """Rename an owned ChatSession strictly checked against owner_id."""
+    cleaned = new_title.strip()[:120]
+    if not cleaned:
+        raise AppError(
+            code="invalid_title",
+            message="Chat title cannot be empty.",
+            status_code=422,
+        )
+    session = get_owned_chat_session(db, session_id=session_id, owner_id=owner_id)
+    old_title = session.title
+    session.title = cleaned
+    record_audit_log(
+        db,
+        actor_id=owner_id,
+        action="assistant.chat_rename",
+        entity="chat_session",
+        entity_id=str(session.id),
+        before={"title": old_title},
+        after={"title": cleaned},
+        request_id=request_id,
+    )
+    db.commit()
+    db.refresh(session)
+    return session
+
+
+def delete_owned_chat_session(
+    db: Session,
+    *,
+    session_id: uuid.UUID,
+    owner_id: uuid.UUID,
+    request_id: str = "chat-delete",
+) -> None:
+    """Delete an owned ChatSession and its messages strictly checked against owner_id."""
+    session = get_owned_chat_session(db, session_id=session_id, owner_id=owner_id)
+    record_audit_log(
+        db,
+        actor_id=owner_id,
+        action="assistant.chat_delete",
+        entity="chat_session",
+        entity_id=str(session.id),
+        after={"deleted": True},
+        request_id=request_id,
+    )
+    db.delete(session)
+    db.commit()

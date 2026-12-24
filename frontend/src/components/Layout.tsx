@@ -3,11 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   Activity,
-  BookMarked,
-  BookOpen,
-  FileText,
+  ArrowDown,
+  ArrowUp,
+  Check,
   FolderLock,
-  Gavel,
   Laptop,
   LayoutDashboard,
   Library,
@@ -16,16 +15,23 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Scale,
   Search,
   Shield,
   ShieldCheck,
-  Sparkles,
   SquarePen,
   Sun,
+  Trash2,
   X,
 } from "lucide-react";
-import { fetchChatSessions, fetchMyCases } from "../lib/api";
+import {
+  deleteChatSession,
+  fetchChatSessions,
+  fetchMyCases,
+  renameChatSession,
+} from "../lib/api";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../lib/useAuth";
 
 interface LayoutProps {
@@ -34,13 +40,8 @@ interface LayoutProps {
 
 const primaryNav = [
   { to: "/assistant", label: "New chat", icon: SquarePen },
-  { to: "/", label: "Home", icon: Sparkles, end: true },
-  { to: "/research", label: "Hybrid Search", icon: Search },
+  { to: "/research", label: "Search", icon: Search },
   { to: "/library", label: "Library", icon: Library },
-  { to: "/constitution", label: "Constitution", icon: BookMarked },
-  { to: "/legislation", label: "Acts & Codes", icon: FileText },
-  { to: "/judgments", label: "Judgments", icon: Gavel },
-  { to: "/books", label: "Legal Books", icon: BookOpen },
 ];
 
 const systemNav = [
@@ -62,8 +63,20 @@ function getInitials(name: string): string {
 export function Layout({ children }: LayoutProps) {
   const { user, isAdminPanelUser, logout } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [editingChatId, setEditingChatId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+  const [chatOrder, setChatOrder] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem("bharatlaw_chat_order");
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     if (typeof window !== "undefined") {
       return window.localStorage.getItem("bharatlaw_theme") === "light" ? "light" : "dark";
@@ -95,6 +108,49 @@ export function Layout({ children }: LayoutProps) {
   async function handleLogout() {
     await logout();
     navigate("/login");
+  }
+
+  function saveOrder(nextOrder: string[]) {
+    setChatOrder(nextOrder);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("bharatlaw_chat_order", JSON.stringify(nextOrder));
+    }
+  }
+
+  const orderedChats = (() => {
+    const raw = chatsQuery.data?.items ?? [];
+    if (chatOrder.length === 0) return raw;
+    const rank = new Map(chatOrder.map((id, idx) => [id, idx]));
+    return [...raw].sort((a, b) => (rank.get(a.id) ?? 9999) - (rank.get(b.id) ?? 9999));
+  })();
+
+  function moveChat(id: string, dir: -1 | 1) {
+    const ids = orderedChats.map((c) => c.id);
+    const idx = ids.indexOf(id);
+    const target = idx + dir;
+    if (idx === -1 || target < 0 || target >= ids.length) return;
+    [ids[idx], ids[target]] = [ids[target], ids[idx]];
+    saveOrder(ids);
+  }
+
+  async function commitRename(id: string) {
+    const clean = editingTitle.trim();
+    setEditingChatId(null);
+    if (!clean) return;
+    await renameChatSession(id, clean);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["sidebarChats"] }),
+      queryClient.invalidateQueries({ queryKey: ["chatSessions"] }),
+    ]);
+  }
+
+  async function handleDeleteChat(id: string) {
+    await deleteChatSession(id);
+    saveOrder(chatOrder.filter((x) => x !== id));
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["sidebarChats"] }),
+      queryClient.invalidateQueries({ queryKey: ["chatSessions"] }),
+    ]);
   }
 
   function renderSidebarContent(isMobile = false) {
@@ -147,7 +203,6 @@ export function Layout({ children }: LayoutProps) {
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  end={item.end}
                   onClick={() => setMobileDrawerOpen(false)}
                   className={({ isActive }) =>
                     `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors ${
@@ -232,22 +287,91 @@ export function Layout({ children }: LayoutProps) {
             </div>
           )}
 
-          {/* Recent AI Consultations */}
-          {user && chatsQuery.data && chatsQuery.data.items.length > 0 && (
+          {/* Recent AI Consultations (Rename, Move Up/Down, Delete) */}
+          {user && orderedChats.length > 0 && (
             <div className="space-y-1">
               <p className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Recents
               </p>
               <div className="space-y-0.5">
-                {chatsQuery.data.items.map((sess) => (
-                  <Link
+                {orderedChats.map((sess, idx) => (
+                  <div
                     key={sess.id}
-                    to={`/assistant?session=${sess.id}`}
-                    onClick={() => setMobileDrawerOpen(false)}
-                    className="block truncate rounded-md px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                    className="group flex items-center justify-between gap-1 rounded-md px-2 py-1 hover:bg-[var(--bg-surface-hover)]"
                   >
-                    {sess.title}
-                  </Link>
+                    {editingChatId === sess.id ? (
+                      <div className="flex flex-1 items-center gap-1">
+                        <input
+                          autoFocus
+                          aria-label="Rename chat"
+                          value={editingTitle}
+                          onChange={(e) => setEditingTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void commitRename(sess.id);
+                            if (e.key === "Escape") setEditingChatId(null);
+                          }}
+                          className="min-w-0 flex-1 rounded border border-gold-500/50 bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          aria-label="Save chat name"
+                          onClick={() => void commitRename(sess.id)}
+                          className="p-0.5 text-emerald-400 hover:text-emerald-300"
+                        >
+                          <Check className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <Link
+                          to={`/assistant?session=${sess.id}`}
+                          onClick={() => setMobileDrawerOpen(false)}
+                          className="min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]"
+                        >
+                          {sess.title}
+                        </Link>
+                        <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
+                          <button
+                            type="button"
+                            aria-label="Move chat up"
+                            disabled={idx === 0}
+                            onClick={() => moveChat(sess.id, -1)}
+                            className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Move chat down"
+                            disabled={idx === orderedChats.length - 1}
+                            onClick={() => moveChat(sess.id, 1)}
+                            className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Rename chat"
+                            onClick={() => {
+                              setEditingChatId(sess.id);
+                              setEditingTitle(sess.title);
+                            }}
+                            className="rounded p-0.5 text-[var(--text-muted)] hover:text-gold-300"
+                          >
+                            <Pencil className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Delete chat"
+                            onClick={() => void handleDeleteChat(sess.id)}
+                            className="rounded p-0.5 text-[var(--text-muted)] hover:text-rose-400"
+                          >
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
                 ))}
               </div>
             </div>
@@ -436,7 +560,7 @@ export function Layout({ children }: LayoutProps) {
 
         <main
           id="main-content"
-          className="bharat-content mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-8 sm:py-8"
+          className="bharat-content w-full flex-1 px-[5%] py-5"
         >
           {children}
         </main>

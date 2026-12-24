@@ -2,16 +2,21 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import require_roles
+from app.auth.dependencies import get_current_user, require_roles
 from app.auth.models import User, UserRole
 from app.core.adapters import EmbeddingProvider, ObjectStorage, VectorStore
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.ingestion.service import get_object_storage
 from app.offline.importer import import_signed_package_offline
+from app.offline.local_bundle import (
+    build_windows_offline_bundle_zip,
+    export_local_sft_jsonl,
+    ingest_local_user_document,
+)
 from app.offline.status import get_offline_status_snapshot
 from app.rag.embeddings import get_embedding_provider
 from app.rag.vector_store import get_vector_store
@@ -98,4 +103,77 @@ async def post_import_offline_package(
         skipped_documents=summary.skipped_documents,
         imported_chunks=summary.imported_chunks,
         verified_documents=summary.verified_documents,
+    )
+
+
+@offline_router.get(
+    "/installer/bundle",
+    summary="Download real Windows 11 local offline setup bundle (.zip)",
+)
+def get_windows_offline_bundle() -> Response:
+    """Stream BharatLaw-AI-Windows-Setup.zip containing setup script, launcher, and RAG guide."""
+    zip_bytes = build_windows_offline_bundle_zip()
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="BharatLaw-AI-Windows-Setup.zip"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@offline_router.post(
+    "/corpus/upload",
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a judgment, Act, report, or licensed book directly to the local RAG index",
+)
+async def post_local_corpus_upload(
+    file: Annotated[UploadFile, File(...)],
+    title: Annotated[str, Form(min_length=2, max_length=300)],
+    doc_type: Annotated[str, Form()] = "judgment",
+    source_url: Annotated[str | None, Form()] = None,
+    licence_confirmed: Annotated[bool, Form()] = False,
+    current_user: Annotated[User, Depends(get_current_user)] = None,  # type: ignore[assignment]
+    db: Annotated[Session, Depends(get_db)] = None,  # type: ignore[assignment]
+    embedder: Annotated[EmbeddingProvider, Depends(_embedder_dep)] = None,  # type: ignore[assignment]
+    vector_store: Annotated[VectorStore, Depends(_vector_dep)] = None,  # type: ignore[assignment]
+) -> dict[str, object]:
+    """Extract, chunk, and index user-added local PDFs/TXT into SQLite FTS5 + vectors."""
+    file_bytes = await file.read()
+    return await ingest_local_user_document(
+        db,
+        file_bytes=file_bytes,
+        filename=file.filename or "uploaded.pdf",
+        title=title,
+        doc_type_raw=doc_type,
+        source_url=source_url,
+        licence_confirmed=licence_confirmed,
+        embedder=embedder,
+        vector_store=vector_store,
+        owner_id=current_user.id,
+    )
+
+
+@offline_router.get(
+    "/corpus/export-sft",
+    summary="Export approved local library chunks as SFT JSONL for custom fine-tuning",
+)
+def get_local_sft_export(
+    _current_user: Annotated[User, Depends(get_current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    db: Annotated[Session, Depends(get_db)],
+    max_rows: int = Query(default=500, ge=10, le=5000),
+) -> Response:
+    """Download approved library JSONL (never private user cases) for custom fine-tuning."""
+    payload = export_local_sft_jsonl(db, max_rows=max_rows, settings=settings)
+    return Response(
+        content=payload,
+        media_type="application/x-ndjson",
+        headers={
+            "Content-Disposition": 'attachment; filename="bharatlaw_custom_sft.jsonl"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
     )
