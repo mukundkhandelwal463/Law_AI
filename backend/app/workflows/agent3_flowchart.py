@@ -317,51 +317,57 @@ def build_agent3_flowcharts(
     intake: Agent1IntakeResult, analysis: Agent2AnalysisResult
 ) -> list[FlowchartDiagram]:
     """Dynamically generate 3 to 5 complete-sentence pencil-sketch flowcharts matched to the case."""
-    regime_badge = (
-        "BNS / BNSS / BSA 2023"
-        if intake.criminal_regime == "BNS_BNSS_BSA_2023"
-        else (
-            "IPC / CrPC / IEA 1872"
-            if intake.criminal_regime == "IPC_CRPC_IEA_1872"
-            else "Indian Civil & Const. Law"
+    regime_badge = {
+        "BNS_BNSS_BSA_2023": "BNS / BNSS / BSA 2023",
+        "IPC_CRPC_IEA_1872": "IPC / CrPC / IEA 1872",
+        "MIXED_TRANSITION": "Mixed: IPC (pre-Jul 2024) + BNS",
+        "UNSPECIFIED_DATE": "Date Needed (IPC/BNS)",
+        "NON_CRIMINAL": "Special / Civil / Const. Law",
+    }.get(intake.criminal_regime, "Applicable Indian Law")
+    if intake.incident_date and intake.incident_date_end:
+        date_lbl = (
+            f"{intake.incident_date.strftime('%d %b %Y')} to "
+            f"{intake.incident_date_end.strftime('%d %b %Y')}"
         )
-    )
-    date_lbl = intake.incident_date.strftime("%d %b %Y") if intake.incident_date else "Date needed"
+    elif intake.incident_date:
+        date_lbl = intake.incident_date.strftime("%d %b %Y")
+    else:
+        date_lbl = "Date needed"
     all_cases = (
         analysis.similar_cases_favourable
         + analysis.similar_cases_unfavourable
         + analysis.similar_cases_mixed
     )
-    issues_low = " ".join(intake.detected_issues).lower()
-    has_arrest = any(
-        k in issues_low for k in ("arrest", "article 22", "warrant", "custody", "bail")
+    ctypes = set(intake.case_types)
+    has_cheque = "cheque_bounce" in ctypes
+    has_default_bail = "default_bail_custody" in ctypes
+    has_embezzlement = "embezzlement_fraud" in ctypes
+    has_arrest = "arrest_safeguards" in ctypes
+    has_hurt = "violence_housebreaking" in ctypes
+    has_ev = (
+        has_cheque or has_embezzlement or has_hurt or ("cctv" in intake.cleaned_summary.lower())
     )
-    has_ev = any(
-        k in issues_low
-        for k in ("evidence", "cctv", "electronic", "disclosure", "recovery", "cheque", "invoice")
-    )
-    has_hurt = any(
-        k in issues_low for k in ("house-breaking", "grievous hurt", "murder", "theft", "robbery")
-    )
-    has_cheque = "cheque" in issues_low or "138" in issues_low
 
     charts: list[FlowchartDiagram] = []
 
-    # 1. Case Overview & Winning Path (ALWAYS)
-    subst_line = (
-        "Audit house-breaking, hurt, grievous hurt, and attempt-to-murder ingredients."
-        if has_hurt
-        else (
-            "Check NI Act §138 cheque timeline, debt enforceability, and cheating ingredients."
-            if has_cheque
-            else "Verify every required statutory element against the actual case record."
-        )
-    )
+    # 1. Case Overview & Winning Path (ALWAYS — tailored to case_types!)
+    if has_cheque:
+        subst_line = "Verify NI Act §138 cheque validity, 30-day notice, 15-day cure & §142 filing."
+    elif has_default_bail and has_embezzlement:
+        subst_line = "Separate pre/post-July 2024 acts (CBT/cheating) & track 60/90-day bail clock."
+    elif has_default_bail:
+        subst_line = "Track arrest/remand date against 60/90-day BNSS §187 / CrPC §167(2) limit."
+    elif has_embezzlement:
+        subst_line = "Trace entrustment, fund transfers, forged records & mens rea by act date."
+    elif has_hurt:
+        subst_line = "Audit house-breaking, hurt, grievous hurt, and attempt-to-murder ingredients."
+    else:
+        subst_line = "Verify every required statutory element against the actual case record."
     n1 = [
         FlowchartNode(
             id="c1_n1",
             title="1. Facts & Law Cutoff",
-            body=f"Incident: {date_lbl}. Law applied: {regime_badge}. Total issues: {len(intake.detected_issues)}.",
+            body=f"Acts: {date_lbl}. Law: {regime_badge}. Questions: {len(intake.extracted_questions)}.",
             tone="amber",
             col=0,
             row=0,
@@ -372,7 +378,7 @@ def build_agent3_flowcharts(
         FlowchartNode(
             id="c1_n3",
             title="3. Laws Verified",
-            body=f"Matched {len(analysis.citations)} approved extracts across Acts, Constitution, and SC rulings.",
+            body=f"Matched {len(analysis.citations)} relevant extracts; {len(analysis.statutory_deadlines)} deadline(s) calculated.",
             tone="sky",
             col=2,
             row=0,
@@ -388,7 +394,7 @@ def build_agent3_flowcharts(
         FlowchartNode(
             id="c1_n5",
             title="5. Winning Strategy",
-            body="Combine procedural safeguards, evidence limits, and precedent lessons lawfully.",
+            body="Combine verified law, calculated deadlines, and case-specific documentary proof.",
             tone="cream",
             col=1,
             row=1,
@@ -419,21 +425,162 @@ def build_agent3_flowcharts(
         )
     )
 
-    # 2. Arrest, Custody & Constitutional Rights Check (Dynamic!)
-    if has_arrest:
+    # 2A. Cheque Bounce §138 Timeline Chart (ONLY when cheque_bounce!)
+    if has_cheque:
+        nc = [
+            FlowchartNode(
+                id="cq_1",
+                title="1. Cheque Date",
+                body=f"Cheque dated {intake.cheque_date.strftime('%d %b %Y') if intake.cheque_date else 'TBD'}. Valid for 3 months.",
+                tone="amber",
+                col=0,
+                row=0,
+            ),
+            FlowchartNode(
+                id="cq_2",
+                title="2. Bank Return Memo",
+                body=f"Dishonour date: {intake.dishonour_date.strftime('%d %b %Y') if intake.dishonour_date else 'TBD'}. Keep original memo.",
+                tone="sky",
+                col=1,
+                row=0,
+            ),
+            FlowchartNode(
+                id="cq_3",
+                title="3. 30-Day Notice",
+                body="Dispatch written demand notice within 30 days under NI Act §138(b).",
+                tone="sage",
+                col=2,
+                row=0,
+            ),
+            FlowchartNode(
+                id="cq_6",
+                title="6. Debt & §141 Audit",
+                body="Check enforceable debt, pre-dispute emails, and signatory/director role.",
+                tone="slate",
+                col=0,
+                row=1,
+            ),
+            FlowchartNode(
+                id="cq_5",
+                title="5. 1-Month Complaint",
+                body="File §138 complaint within 1 month after expiry of the 15-day window (§142).",
+                tone="cream",
+                col=1,
+                row=1,
+            ),
+            FlowchartNode(
+                id="cq_4",
+                title="4. 15-Day Cure",
+                body="Drawer has 15 days from notice receipt to pay and avoid criminal liability.",
+                tone="rose",
+                col=2,
+                row=1,
+            ),
+        ]
+        ec = [
+            FlowchartEdge(source="cq_1", target="cq_2", label="Present"),
+            FlowchartEdge(source="cq_2", target="cq_3", label="30 days"),
+            FlowchartEdge(source="cq_3", target="cq_4", label="Serve"),
+            FlowchartEdge(source="cq_4", target="cq_5", label="Unpaid"),
+            FlowchartEdge(source="cq_5", target="cq_6", label="Defend"),
+        ]
+        charts.append(
+            _make_diagram(
+                "cheque_timeline_sketch",
+                f"{len(charts) + 1}. NI Act §138 Cheque Bounce Timeline & Compliance",
+                "Mandatory Statutory Deadlines · Any Missed Window Can Defeat §138",
+                nc,
+                ec,
+            )
+        )
+
+    # 2B. Default Bail 60/90-Day Chart (ONLY when default_bail_custody!)
+    if has_default_bail:
+        arr_lbl = (
+            intake.arrest_date.strftime("%d %b %Y") if intake.arrest_date else "Remand Date TBD"
+        )
+        nb = [
+            FlowchartNode(
+                id="db_1",
+                title="1. Arrest / Remand",
+                body=f"Anchor date: {arr_lbl}. Verify first Magistrate remand order (Day 1).",
+                tone="amber",
+                col=0,
+                row=0,
+            ),
+            FlowchartNode(
+                id="db_2",
+                title="2. 24-Hr Production",
+                body="Art. 22(2) / BNSS §58 requires Magistrate production within 24 hours.",
+                tone="sky",
+                col=1,
+                row=0,
+            ),
+            FlowchartNode(
+                id="db_3",
+                title="3. 60-Day Clock",
+                body="Offences punishable up to / below 10 yrs: default bail accrues after Day 60.",
+                tone="sage",
+                col=2,
+                row=0,
+            ),
+            FlowchartNode(
+                id="db_6",
+                title="6. Indefeasible Plea",
+                body="File written default bail application BEFORE complete chargesheet is filed.",
+                tone="sage",
+                col=0,
+                row=1,
+            ),
+            FlowchartNode(
+                id="db_5",
+                title="5. Chargesheet Check",
+                body="Check e-Courts/register: was complete chargesheet filed in time?",
+                tone="cream",
+                col=1,
+                row=1,
+            ),
+            FlowchartNode(
+                id="db_4",
+                title="4. 90-Day Clock",
+                body="Death, life, or >= 10 yrs: default bail accrues after Day 90 (BNSS §187(3)).",
+                tone="rose",
+                col=2,
+                row=1,
+            ),
+        ]
+        eb = [
+            FlowchartEdge(source="db_1", target="db_2", label="24 hrs"),
+            FlowchartEdge(source="db_2", target="db_3", label="<10 yrs"),
+            FlowchartEdge(source="db_3", target="db_4", label=">=10 yrs"),
+            FlowchartEdge(source="db_4", target="db_5", label="Verify"),
+            FlowchartEdge(source="db_5", target="db_6", label="No CS"),
+        ]
+        charts.append(
+            _make_diagram(
+                "default_bail_sketch",
+                f"{len(charts) + 1}. Default Bail Custody Clock (60 / 90 Days)",
+                "BNSS 2023 §187(3) / CrPC 1973 §167(2) · File Before Chargesheet",
+                nb,
+                eb,
+            )
+        )
+
+    # 2C. Arrest & Constitutional Rights Check (ONLY when arrest_safeguards!)
+    if has_arrest and len(charts) < 4:
         n2 = [
             FlowchartNode(
                 id="c2_n1",
                 title="1. Arrest Trigger",
-                body="Check FIR, CCTV, or complaint giving reasonable suspicion for a cognizable act.",
+                body="Check FIR/complaint establishing reasonable suspicion for cognizable act.",
                 tone="amber",
                 col=0,
                 row=0,
             ),
             FlowchartNode(
                 id="c2_n2",
-                title="2. BNSS Arrest Test",
-                body="Test whether warrantless arrest complied with BNSS statutory necessity rules.",
+                title="2. Statutory Power",
+                body="Test whether warrantless arrest complied with BNSS §35 / CrPC §41 necessity.",
                 tone="sky",
                 col=1,
                 row=0,
@@ -448,16 +595,16 @@ def build_agent3_flowcharts(
             ),
             FlowchartNode(
                 id="c2_n6",
-                title="6. Police Burden",
-                body="Supreme Court holds the agency must prove compliance, not the accused.",
+                title="6. Agency Burden",
+                body="Supreme Court holds police must prove Art. 22(1) compliance.",
                 tone="sage",
                 col=0,
                 row=1,
             ),
             FlowchartNode(
                 id="c2_n5",
-                title="5. Bail / Quash Path",
-                body="If grounds were missing, arrest and remand are challenged immediately.",
+                title="5. Bail / Remand Plea",
+                body="If grounds were missing, challenge arrest and remand immediately.",
                 tone="cream",
                 col=1,
                 row=1,
@@ -465,7 +612,7 @@ def build_agent3_flowcharts(
             FlowchartNode(
                 id="c2_n4",
                 title="4. 24-Hr Magistrate",
-                body="Magistrate must check Article 22(1) compliance before ordering remand.",
+                body="Magistrate must check Art. 22(1) compliance before ordering remand.",
                 tone="rose",
                 col=2,
                 row=1,
@@ -481,68 +628,105 @@ def build_agent3_flowcharts(
         charts.append(
             _make_diagram(
                 "arrest_rights_sketch",
-                "2. Arrest, Custody & Constitutional Rights Check",
+                f"{len(charts) + 1}. Arrest, Custody & Constitutional Rights Check",
                 "Article 22(1) & BNSS 2023 Safeguards · Key Defence Leverage",
                 n2,
                 e2,
             )
         )
 
-    # 3. Evidence, Recovery & Admissibility Check (Dynamic!)
-    if has_ev:
-        n3_item2 = (
-            "Require original DVR/NVR, hash value, and BSA Section 63 certificate."
-            if not has_cheque
-            else "Require raw email headers, PDF invoice source, and BSA §63 certificate."
-        )
-        n3_item3 = (
-            "Exclude confession narrative; limit proof only to discovered physical fact."
-            if has_hurt
-            else "Check bank return memo, 30-day statutory notice, and postal receipt."
-        )
-        n3_item4 = (
-            "Verify MLC, skull CT scan, panch witnesses, and FSL weapon linkage."
-            if has_hurt
-            else "Verify pre-dispute emails, ledger balance, and cheque signatory role."
-        )
+    # 3. Case-Specific Evidence Audit (ZERO cross-case leakage!)
+    if has_ev and len(charts) < 4:
+        if has_embezzlement and not has_hurt:
+            ev_title = "Embezzlement / Financial Evidence & Audit Trail"
+            ev_sub = "Entrustment -> Bank Trail -> BSA §63 Electronic Records -> Mens Rea"
+            e_n1 = (
+                "1. Entrustment Proof",
+                "Board resolution, agency contract, or signing mandate over funds.",
+            )
+            e_n2 = (
+                "2. Bank & Ledger Trail",
+                "Certified RTGS/NEFT statements reconciling alleged diverted amounts.",
+            )
+            e_n3 = (
+                "3. Digital Invoices",
+                "Original software exports/emails with BSA §63 (or §65B IEA) certificate.",
+            )
+            e_n4 = ("4. Date Split", "Tag every transaction pre- vs post-2024-07-01 (IPC vs BNS).")
+            e_n5 = (
+                "5. Forensic Audit",
+                "Test independent CA findings vs ordinary commercial accounting dispute.",
+            )
+            e_n6 = (
+                "6. Trial Impact",
+                "Prove or rebut dishonest intention and entrustment beyond doubt.",
+            )
+        elif has_cheque and not has_hurt:
+            ev_title = "Cheque & Digital Evidence Admissibility Check"
+            ev_sub = "Original Cheque -> Return Memo -> Notice Proof -> Pre-Dispute Records"
+            e_n1 = (
+                "1. Original Cheque",
+                "Confirm signature, date, amount, payee, and account holder mandate.",
+            )
+            e_n2 = (
+                "2. Return Memo",
+                "Certified bank slip confirming return reason & date (NI Act §146).",
+            )
+            e_n3 = (
+                "3. Notice & Delivery",
+                "Copy of 30-day demand notice with postal tracking / email receipt.",
+            )
+            e_n4 = (
+                "4. Electronic Auth",
+                "Raw email headers/invoices with BSA §63 certificate if digital.",
+            )
+            e_n5 = (
+                "5. Debt Rebuttal",
+                "Pre-dispute defect notices, ledger balance, or security cheque proof.",
+            )
+            e_n6 = (
+                "6. Trial Value",
+                "Strong documentary chain drives §139 presumption or rebuttal.",
+            )
+        else:
+            ev_title = "Evidence, Recovery & Admissibility Check"
+            ev_sub = "BSA 2023 Authentication · Forensic & Physical Proof Chain"
+            e_n1 = (
+                "1. Raw Exhibit",
+                "List every CCTV clip, physical weapon, or seizure relied upon.",
+            )
+            e_n2 = (
+                "2. Digital Auth",
+                "Require original DVR/NVR, hash value, and BSA §63 certificate.",
+            )
+            e_n3 = (
+                "3. Discovery Limit",
+                "Exclude confession narrative; limit strictly to discovered fact.",
+            )
+            e_n4 = (
+                "4. Corroboration",
+                "Verify MLC, radiology scan, panch witnesses, and FSL report.",
+            )
+            e_n5 = (
+                "5. Defence Audit",
+                "Flag missing seals, broken chain of custody, or interested witnesses.",
+            )
+            e_n6 = (
+                "6. Trial Value",
+                "Weak or uncertified records reduce prosecution weight at trial.",
+            )
+
         n3 = [
-            FlowchartNode(
-                id="c3_n1",
-                title="1. Raw Exhibit",
-                body="List every CCTV clip, weapon, cheque, invoice, or chat relied upon.",
-                tone="slate",
-                col=0,
-                row=0,
-            ),
-            FlowchartNode(
-                id="c3_n2", title="2. Digital Auth", body=n3_item2, tone="sky", col=1, row=0
-            ),
-            FlowchartNode(
-                id="c3_n3", title="3. Legal Limit", body=n3_item3, tone="amber", col=2, row=0
-            ),
-            FlowchartNode(
-                id="c3_n6",
-                title="6. Trial Value",
-                body="Weak or uncertified records reduce prosecution weight lawfully at trial.",
-                tone="sage",
-                col=0,
-                row=1,
-            ),
-            FlowchartNode(
-                id="c3_n5",
-                title="5. Defence Audit",
-                body="Flag missing seals, broken chain of custody, or interested witnesses.",
-                tone="cream",
-                col=1,
-                row=1,
-            ),
-            FlowchartNode(
-                id="c3_n4", title="4. Corroboration", body=n3_item4, tone="rose", col=2, row=1
-            ),
+            FlowchartNode(id="c3_n1", title=e_n1[0], body=e_n1[1], tone="slate", col=0, row=0),
+            FlowchartNode(id="c3_n2", title=e_n2[0], body=e_n2[1], tone="sky", col=1, row=0),
+            FlowchartNode(id="c3_n3", title=e_n3[0], body=e_n3[1], tone="amber", col=2, row=0),
+            FlowchartNode(id="c3_n6", title=e_n6[0], body=e_n6[1], tone="sage", col=0, row=1),
+            FlowchartNode(id="c3_n5", title=e_n5[0], body=e_n5[1], tone="cream", col=1, row=1),
+            FlowchartNode(id="c3_n4", title=e_n4[0], body=e_n4[1], tone="rose", col=2, row=1),
         ]
         e3 = [
-            FlowchartEdge(source="c3_n1", target="c3_n2", label="Certify"),
-            FlowchartEdge(source="c3_n2", target="c3_n3", label="Filter"),
+            FlowchartEdge(source="c3_n1", target="c3_n2", label="Trace"),
+            FlowchartEdge(source="c3_n2", target="c3_n3", label="Certify"),
             FlowchartEdge(source="c3_n3", target="c3_n4", label="Verify"),
             FlowchartEdge(source="c3_n4", target="c3_n5", label="Audit"),
             FlowchartEdge(source="c3_n5", target="c3_n6", label="Impact"),
@@ -550,15 +734,15 @@ def build_agent3_flowcharts(
         charts.append(
             _make_diagram(
                 "evidence_admissibility_sketch",
-                "3. Evidence, Recovery & Admissibility Check",
-                "BSA 2023 Authentication · Forensic & Documentary Proof Chain",
+                f"{len(charts) + 1}. {ev_title}",
+                ev_sub,
                 n3,
                 e3,
             )
         )
 
     # 4. How Similar Supreme Court Cases Were Decided (Dynamic when judgments matched!)
-    if all_cases:
+    if all_cases and len(charts) < 4:
         c_first = all_cases[0]
         c_second = all_cases[1] if len(all_cases) > 1 else None
         n4 = [
@@ -699,7 +883,7 @@ def build_agent3_flowcharts(
         FlowchartNode(
             id="c5_n4",
             title="4. Opposing Risks",
-            body="Anticipate injury, recovery, digital records, or timeline objections early.",
+            body="Anticipate missing records, date/limitation gaps, and adverse rulings early.",
             tone="cream",
             col=2,
             row=1,
@@ -958,6 +1142,7 @@ def _friendly_regime(regime: str) -> str:
     return {
         "BNS_BNSS_BSA_2023": "BNS / BNSS / BSA 2023 (post 1 July 2024)",
         "IPC_CRPC_IEA_1872": "IPC 1860 / CrPC 1973 / IEA 1872 (pre 1 July 2024)",
+        "MIXED_TRANSITION": "Mixed: IPC/CrPC/IEA (pre-Jul 2024) + BNS/BNSS/BSA (post-Jul 2024)",
         "UNSPECIFIED_DATE": "Date Required (IPC vs BNS cutoff)",
         "NON_CRIMINAL": "Constitutional / Civil / Commercial Law",
     }.get(regime, regime.replace("_", " "))
@@ -1009,6 +1194,15 @@ def _why_provision_matters(heading: str, excerpt: str) -> str:
         return "Classifies hurt, grievous hurt, and dangerous-weapon injury offences used to evaluate medical/MLC findings."
     if "138" in hay or "cheque" in hay:
         return "Sets statutory liability and timeline requirements for dishonoured cheques under NI Act 1881."
+    if (
+        "187" in hay
+        or "ninety days" in hay
+        or "sixty days" in hay
+        or "detention of the accused" in hay
+    ):
+        return "Sets 60/90-day custody limits and default bail rights when investigation is incomplete (BNSS §187 / CrPC §167(2))."
+    if "316" in hay or "criminal breach of trust" in hay or "entrusted" in hay:
+        return "Defines criminal breach of trust / embezzlement where entrusted property is dishonestly misappropriated."
     if "318" in hay or "cheating" in hay:
         return "Defines ingredients of cheating / dishonest inducement under BNS 2023."
     if "contract" in hay:
@@ -1131,16 +1325,30 @@ def build_workflow_pdf(payload: WorkflowAnalysisResponse) -> tuple[bytes, str, i
     story.append(Paragraph(sax.escape(payload.intake.title), st_title))
 
     domains_lbl = ", ".join(_friendly_domain(d) for d in payload.intake.legal_domains)
-    inc_lbl = (
-        payload.intake.incident_date.strftime("%d %B %Y")
-        if payload.intake.incident_date
-        else "Not specified"
-    )
+    if payload.intake.incident_date and payload.intake.incident_date_end:
+        inc_lbl = (
+            f"{payload.intake.incident_date.strftime('%d %b %Y')} to "
+            f"{payload.intake.incident_date_end.strftime('%d %b %Y')}"
+        )
+    elif payload.intake.incident_date:
+        inc_lbl = payload.intake.incident_date.strftime("%d %B %Y")
+    else:
+        inc_lbl = "Not specified"
     strength_lbl = payload.analysis.qualitative_strength.replace("_", " ").title()
+    extra_dates = []
+    if payload.intake.consultation_date:
+        extra_dates.append(f"Consult: {payload.intake.consultation_date.strftime('%d %b %Y')}")
+    if payload.intake.arrest_date:
+        extra_dates.append(f"Arrest: {payload.intake.arrest_date.strftime('%d %b %Y')}")
+    if payload.intake.filing_date:
+        extra_dates.append(f"Filing: {payload.intake.filing_date.strftime('%d %b %Y')}")
+    if payload.intake.dishonour_date:
+        extra_dates.append(f"Dishonour: {payload.intake.dishonour_date.strftime('%d %b %Y')}")
+    extra_dates_str = " · ".join(extra_dates) if extra_dates else sax.escape(ts)
     meta_tbl = Table(
         [
             [
-                Paragraph("Date of Incident", st_cell_b),
+                Paragraph("Incident / Act Date(s)", st_cell_b),
                 Paragraph(sax.escape(inc_lbl), st_cell),
                 Paragraph("Applicable Law", st_cell_b),
                 Paragraph(sax.escape(_friendly_regime(payload.intake.criminal_regime)), st_cell),
@@ -1156,8 +1364,8 @@ def build_workflow_pdf(payload: WorkflowAnalysisResponse) -> tuple[bytes, str, i
                 Paragraph(
                     f"{len(payload.analysis.citations)} verified law / judgment extracts", st_cell
                 ),
-                Paragraph("Prepared On", st_cell_b),
-                Paragraph(sax.escape(ts), st_cell),
+                Paragraph("Other Case Dates", st_cell_b),
+                Paragraph(extra_dates_str, st_cell),
             ],
         ],
         colWidths=[29 * mm, 60 * mm, 29 * mm, 60 * mm],
@@ -1208,15 +1416,104 @@ def build_workflow_pdf(payload: WorkflowAnalysisResponse) -> tuple[bytes, str, i
             st_small,
         )
     )
-    if payload.intake.prompt_injection_warning:
-        story.append(
-            Paragraph(
-                "<b>Document Safety Check:</b> An instruction-like line inside the uploaded document was ignored; only factual content was analyzed.",
-                st_note,
+    if payload.intake.prompt_injection_warning or payload.analysis.flagged_input_citations:
+        safety_parts = []
+        if payload.intake.prompt_injection_warning:
+            planted_txt = (
+                " | ".join(sax.escape(p) for p in payload.intake.planted_instructions[:2])
+                if payload.intake.planted_instructions
+                else "Instruction-like text detected"
             )
-        )
+            safety_parts.append(f"<b>Ignored Planted Instruction(s):</b> {planted_txt}")
+        if payload.analysis.flagged_input_citations:
+            cit_txt = "; ".join(sax.escape(c) for c in payload.analysis.flagged_input_citations[:4])
+            safety_parts.append(f"<b>Flagged Unverified / Suspicious Citation(s):</b> {cit_txt}")
+        story.append(Paragraph("<br/>".join(safety_parts), st_note))
+    for bd_line in payload.intake.regime_breakdown:
+        story.append(Paragraph(f"&bull;&nbsp; {sax.escape(bd_line)}", st_small))
     for iss in payload.intake.detected_issues:
         story.append(Paragraph(f"&bull;&nbsp; {sax.escape(iss)}", st_body))
+
+    # 1B. Direct Answers to Extracted Case Questions
+    if payload.analysis.question_answers:
+        story.append(Paragraph("Direct Answers to Your Case Questions", st_sub))
+        for qa in payload.analysis.question_answers:
+            basis_html = (
+                f"<br/><font size='7.3' color='#475569'>Basis: {sax.escape('; '.join(qa.basis_citations))}</font>"
+                if qa.basis_citations
+                else ""
+            )
+            qa_card = Table(
+                [
+                    [
+                        Paragraph(
+                            f"<b>Q{qa.number}. {sax.escape(qa.question)}</b><br/>"
+                            f"{sax.escape(qa.answer)}{basis_html}",
+                            st_cell,
+                        )
+                    ]
+                ],
+                colWidths=[content_w],
+            )
+            qa_card.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+                        (
+                            "LINEBEFORE",
+                            (0, 0),
+                            (0, -1),
+                            2.2,
+                            gold_border if qa.answered_from_sources else colors.HexColor("#94A3B8"),
+                        ),
+                        ("BOX", (0, 0), (-1, -1), 0.35, border_c),
+                        ("PADDING", (0, 0), (-1, -1), 5),
+                    ]
+                )
+            )
+            story.append(KeepTogether([qa_card, Spacer(1, 3)]))
+
+    # Calculated Statutory Deadlines & Limitation Table
+    if payload.analysis.statutory_deadlines:
+        story.append(Paragraph("Calculated Statutory Deadlines &amp; Custody Limits", st_sub))
+        dl_rows = [
+            [
+                Paragraph("Deadline / Statutory Limit", st_hdr_w),
+                Paragraph("Anchor / Due Date", st_hdr_w),
+                Paragraph("Calculation &amp; Status", st_hdr_w),
+            ]
+        ]
+        for dl in payload.analysis.statutory_deadlines:
+            due_str = dl.due_date.strftime("%d %b %Y") if dl.due_date else "Supply date"
+            anc_str = (
+                f"{dl.anchor_date.strftime('%d %b %Y')} -> {due_str}" if dl.anchor_date else due_str
+            )
+            dl_rows.append(
+                [
+                    Paragraph(
+                        f"<b>{sax.escape(dl.label)}</b><br/><font size='7.2' color='#475569'>{sax.escape(dl.legal_basis)}</font>",
+                        st_cell,
+                    ),
+                    Paragraph(sax.escape(anc_str), st_cell_b),
+                    Paragraph(
+                        f"{sax.escape(dl.window_description)}<br/><i>Status: {sax.escape(dl.status)}</i>",
+                        st_cell,
+                    ),
+                ]
+            )
+        dl_tbl = Table(dl_rows, colWidths=[56 * mm, 38 * mm, 84 * mm], repeatRows=1)
+        dl_tbl.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), navy_mid),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, soft_bg]),
+                    ("GRID", (0, 0), (-1, -1), 0.35, border_c),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("PADDING", (0, 0), (-1, -1), 4),
+                ]
+            )
+        )
+        story.append(dl_tbl)
 
     # 2. How to Win / Strengthen the Case — 5-Step Lawful Strategy
     story.append(

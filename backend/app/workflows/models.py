@@ -12,9 +12,21 @@ LegalDomain = Literal[
     "tax_financial",
 ]
 
+CaseType = Literal[
+    "cheque_bounce",
+    "default_bail_custody",
+    "embezzlement_fraud",
+    "violence_housebreaking",
+    "arrest_safeguards",
+    "contract_civil",
+    "constitutional_writ",
+    "general",
+]
+
 CriminalRegime = Literal[
     "BNS_BNSS_BSA_2023",
     "IPC_CRPC_IEA_1872",
+    "MIXED_TRANSITION",
     "UNSPECIFIED_DATE",
     "NON_CRIMINAL",
 ]
@@ -34,22 +46,57 @@ WIN_PROBABILITY_POLICY_NOTICE = (
 )
 
 
+class StatutoryDeadlineItem(BaseModel):
+    """Deterministically calculated statutory deadline (never guessed by an LLM)."""
+
+    label: str
+    legal_basis: str
+    anchor_label: str = ""
+    anchor_date: date | None = None
+    due_date: date | None = None
+    window_description: str
+    status: str = "needs_date"
+
+
+class QuestionAnswerItem(BaseModel):
+    """Direct answer mapped to a specific question extracted from the user's prompt or PDF."""
+
+    number: int
+    question: str
+    answer: str
+    basis_citations: list[str] = Field(default_factory=list)
+    answered_from_sources: bool = False
+
+
 class Agent1IntakeResult(BaseModel):
     """Structured output of Agent 1 (Prompt & PDF Intake Reviewer)."""
 
     title: str
     cleaned_summary: str
+    consultation_date: date | None = None
     incident_date: date | None = None
+    incident_date_end: date | None = None
     incident_date_source: str | None = None
+    arrest_date: date | None = None
+    filing_date: date | None = None
+    cheque_date: date | None = None
+    dishonour_date: date | None = None
+    notice_date: date | None = None
+    notice_receipt_date: date | None = None
     criminal_regime: CriminalRegime
     regime_explanation: str
+    regime_breakdown: list[str] = Field(default_factory=list)
     legal_domains: list[LegalDomain] = Field(default_factory=list)
+    case_types: list[CaseType] = Field(default_factory=list)
     detected_issues: list[str] = Field(default_factory=list)
+    extracted_questions: list[str] = Field(default_factory=list)
     sub_queries: list[str] = Field(default_factory=list)
     missing_facts: list[str] = Field(default_factory=list)
     uploaded_pdf_filename: str | None = None
     uploaded_pdf_pages: int = 0
     prompt_injection_warning: bool = False
+    planted_instructions: list[str] = Field(default_factory=list)
+    suspicious_citations: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -127,6 +174,9 @@ class Agent2AnalysisResult(BaseModel):
     strength_explanation: str
     numeric_win_probability: None = None
     win_probability_policy: str = WIN_PROBABILITY_POLICY_NOTICE
+    question_answers: list[QuestionAnswerItem] = Field(default_factory=list)
+    statutory_deadlines: list[StatutoryDeadlineItem] = Field(default_factory=list)
+    flagged_input_citations: list[str] = Field(default_factory=list)
     required_documents: list[str] = Field(default_factory=list)
     strategy_roadmap: list[StrategyRoadmapItem] = Field(default_factory=list)
     similar_cases_favourable: list[SimilarCaseBrief] = Field(default_factory=list)

@@ -2340,27 +2340,59 @@ export function pullOfflineModel(
 // 3-Agent Legal Workflow (Intake -> Hybrid RAG & Solver -> Sketch Flowcharts)
 // ---------------------------------------------------------------------------
 
+export const StatutoryDeadlineItemSchema = z.object({
+  label: z.string(),
+  legal_basis: z.string(),
+  anchor_label: z.string().optional(),
+  anchor_date: z.string().nullable().optional(),
+  due_date: z.string().nullable().optional(),
+  window_description: z.string(),
+  status: z.string().optional(),
+});
+
+export const QuestionAnswerItemSchema = z.object({
+  number: z.number(),
+  question: z.string(),
+  answer: z.string(),
+  basis_citations: z.array(z.string()).optional(),
+  answered_from_sources: z.boolean().optional(),
+});
+
 export const Agent1IntakeSchema = z.object({
   title: z.string(),
   cleaned_summary: z.string(),
+  consultation_date: z.string().nullable().optional(),
   incident_date: z.string().nullable(),
+  incident_date_end: z.string().nullable().optional(),
   incident_date_source: z.string().nullable(),
+  arrest_date: z.string().nullable().optional(),
+  filing_date: z.string().nullable().optional(),
+  cheque_date: z.string().nullable().optional(),
+  dishonour_date: z.string().nullable().optional(),
+  notice_date: z.string().nullable().optional(),
+  notice_receipt_date: z.string().nullable().optional(),
   criminal_regime: z.enum([
     "BNS_BNSS_BSA_2023",
     "IPC_CRPC_IEA_1872",
+    "MIXED_TRANSITION",
     "UNSPECIFIED_DATE",
     "NON_CRIMINAL",
   ]),
   regime_explanation: z.string(),
+  regime_breakdown: z.array(z.string()).optional(),
   legal_domains: z.array(
     z.enum(["constitution_public", "criminal_procedure", "civil_corporate", "tax_financial"])
   ),
+  case_types: z.array(z.string()).optional(),
   detected_issues: z.array(z.string()),
+  extracted_questions: z.array(z.string()).optional(),
   sub_queries: z.array(z.string()),
   missing_facts: z.array(z.string()),
   uploaded_pdf_filename: z.string().nullable(),
   uploaded_pdf_pages: z.number(),
   prompt_injection_warning: z.boolean(),
+  planted_instructions: z.array(z.string()).optional(),
+  suspicious_citations: z.array(z.string()).optional(),
   warnings: z.array(z.string()),
 });
 
@@ -2433,6 +2465,9 @@ export const Agent2AnalysisSchema = z.object({
   strength_explanation: z.string(),
   numeric_win_probability: z.null(),
   win_probability_policy: z.string(),
+  question_answers: z.array(QuestionAnswerItemSchema).optional(),
+  statutory_deadlines: z.array(StatutoryDeadlineItemSchema).optional(),
+  flagged_input_citations: z.array(z.string()).optional(),
   required_documents: z.array(z.string()),
   strategy_roadmap: z.array(StrategyRoadmapItemSchema),
   similar_cases_favourable: z.array(SimilarCaseBriefSchema),

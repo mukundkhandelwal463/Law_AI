@@ -80,9 +80,10 @@ def _init_database_and_fts() -> None:
     import app.reports.models
     import app.updates.models  # noqa: F401
     from app.db.base import Base
-    from app.db.session import engine
+    from app.db.session import get_engine
     from sqlalchemy import text
 
+    engine = get_engine()
     Base.metadata.create_all(bind=engine)
     with engine.begin() as conn:
         conn.execute(
