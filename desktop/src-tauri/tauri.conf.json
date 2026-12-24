@@ -5,11 +5,11 @@
   "identifier": "in.bharatlaw.offline",
   "build": {
     "beforeDevCommand": {
-      "command": "npm run dev",
+      "script": "npm run dev",
       "cwd": "../../frontend"
     },
     "beforeBuildCommand": {
-      "command": "npm run build",
+      "script": "npm run build",
       "cwd": "../../frontend"
     },
     "devUrl": "http://127.0.0.1:5173",
