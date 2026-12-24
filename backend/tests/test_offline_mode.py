@@ -224,3 +224,46 @@ def test_offline_signed_package_import_roundtrip_and_tamper_rejection(
         )
     finally:
         client.app.dependency_overrides.pop(get_settings, None)  # type: ignore[attr-defined]
+
+
+def test_offline_signup_auto_activates_local_account(
+    client: TestClient,
+    tmp_path: Path,
+) -> None:
+    """Offline desktop users have no SMTP server, so local signups activate immediately."""
+    base_settings = get_settings()
+    offline_settings = base_settings.model_copy(
+        update={
+            "APP_MODE": "offline",
+            "OBJECT_STORAGE_BACKEND": "local",
+            "OFFLINE_DATA_DIR": str(tmp_path / "offline_signup"),
+        }
+    )
+    client.app.dependency_overrides[get_settings] = lambda: offline_settings  # type: ignore[attr-defined]
+    try:
+        signup_resp = client.post(
+            "/api/v1/auth/signup",
+            json={
+                "email": "local.advocate@example.org",
+                "full_name": "Local Offline Advocate",
+                "password": "StrongLocalPassword!1",
+                "role": "user",
+                "accepted_online_notice": True,
+            },
+        )
+        assert signup_resp.status_code == 201, signup_resp.text
+        sdata = signup_resp.json()
+        assert sdata["email_verification_sent"] is False
+        assert sdata["delivery_mode"] == "local_offline"
+        assert sdata["user"]["status"] == "active"
+
+        login_resp = client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "local.advocate@example.org",
+                "password": "StrongLocalPassword!1",
+            },
+        )
+        assert login_resp.status_code == 200, login_resp.text
+    finally:
+        client.app.dependency_overrides.pop(get_settings, None)  # type: ignore[attr-defined]

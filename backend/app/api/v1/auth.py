@@ -173,29 +173,40 @@ def signup(
         )
 
     now = datetime.now(UTC)
+    is_offline = settings.APP_MODE == "offline"
     user = User(
         email=payload.email,
         full_name=payload.full_name,
         password_hash=hash_password(payload.password),
         role=payload.role.value,
-        status=UserStatus.PENDING_VERIFICATION.value,
+        status=UserStatus.ACTIVE.value if is_offline else UserStatus.PENDING_VERIFICATION.value,
+        email_verified_at=now if is_offline else None,
         accepted_online_notice_at=now,
     )
     db.add(user)
     db.flush()
 
-    _issue_verification_email(db, user, settings, email_adapter)
+    if not is_offline:
+        _issue_verification_email(db, user, settings, email_adapter)
     record_audit_log(
         db,
         actor_id=user.id,
         action="auth.signup",
         entity="user",
         entity_id=str(user.id),
-        after={"role": user.role, "status": user.status},
+        after={"role": user.role, "status": user.status, "offline_auto_verified": is_offline},
         request_id=_request_id(request),
     )
     db.commit()
     db.refresh(user)
+
+    if is_offline:
+        return SignupResponse(
+            user=UserPublic.model_validate(user),
+            email_verification_sent=False,
+            delivery_mode="local_offline",
+            message="Local offline account created and activated. You can sign in right away.",
+        )
 
     return SignupResponse(
         user=UserPublic.model_validate(user),
