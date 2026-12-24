@@ -35,6 +35,10 @@ jobs:
           alembic upgrade head
           alembic downgrade base
           alembic upgrade head
+      - name: Install Devanagari font for Hindi PDF test
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fonts-lohit-deva
       - name: Pytest suite
         run: pytest
 
