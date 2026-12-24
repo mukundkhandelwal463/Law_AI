@@ -66,6 +66,11 @@ jobs:
             --collect-all "pypdfium2" `
             --collect-all "cryptography" `
             --collect-all "argon2" `
+            --collect-all "celery" `
+            --collect-all "kombu" `
+            --collect-all "billiard" `
+            --collect-all "uvicorn" `
+            --collect-all "email_validator" `
             --hidden-import "app.main" `
             --hidden-import "app.auth.models" `
             --hidden-import "app.ingestion.models" `
@@ -79,13 +84,36 @@ jobs:
             --hidden-import "app.reports.models" `
             --hidden-import "app.updates.models" `
             --hidden-import "app.offline.model_manager" `
+            --hidden-import "app.offline.local_bundle" `
+            --hidden-import "app.workflows.models" `
+            --hidden-import "app.workflows.agent1_intake" `
+            --hidden-import "app.workflows.agent2_solver" `
+            --hidden-import "app.workflows.agent3_flowchart" `
             --hidden-import "uvicorn.logging" `
             --hidden-import "uvicorn.loops.auto" `
             --hidden-import "uvicorn.protocols.http.auto" `
+            --hidden-import "uvicorn.protocols.websockets.auto" `
             --hidden-import "uvicorn.lifespan.on" `
             --hidden-import "aiosqlite" `
             --hidden-import "sqlite3" `
             "desktop/sidecar_entry.py"
+
+      - name: Smoke-test frozen Windows sidecar binary
+        shell: pwsh
+        run: |
+          Write-Host "Running frozen sidecar --smoke-test..."
+          $exe = (Resolve-Path "desktop/src-tauri/binaries/bharatlaw-backend-x86_64-pc-windows-msvc.exe").Path
+          $logFile = Join-Path $env:RUNNER_TEMP "sidecar_smoke.log"
+          if (Test-Path $logFile) { Remove-Item $logFile -Force }
+          $proc = Start-Process -FilePath $exe -ArgumentList @("--smoke-test", $logFile) -Wait -PassThru
+          if (Test-Path $logFile) {
+            Get-Content $logFile
+          } else {
+            Write-Host "WARNING: smoke log file was not created"
+          }
+          if ($proc.ExitCode -ne 0 -or -not (Test-Path $logFile) -or -not ((Get-Content $logFile -Raw) -match "SIDECAR_SMOKE_OK")) {
+            throw "Frozen sidecar smoke test failed with exit code $($proc.ExitCode)"
+          }
 
       - name: Install Tauri CLI
         run: npm install -g @tauri-apps/cli@2

@@ -14,7 +14,10 @@ use std::os::windows::process::CommandExt;
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-const LOOPBACK_ADDR: &str = "127.0.0.1:8000";
+// Dedicated loopback port so installed desktop app never collides with dev backend on 8000.
+const DESKTOP_PORT: &str = "18421";
+const LOOPBACK_ADDR: &str = "127.0.0.1:18421";
+const LOOPBACK_URL: &str = "http://127.0.0.1:18421/";
 
 fn find_sidecar_binary() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -33,14 +36,14 @@ fn find_sidecar_binary() -> Option<PathBuf> {
 }
 
 fn spawn_local_backend() -> Option<Child> {
-    // If user already has the local engine running on loopback, reuse it safely.
     if TcpStream::connect(LOOPBACK_ADDR).is_ok() {
         return None;
     }
 
     let sidecar_path = find_sidecar_binary()?;
     let mut cmd = Command::new(sidecar_path);
-    cmd.stdin(Stdio::null())
+    cmd.env("BHARATLAW_DESKTOP_PORT", DESKTOP_PORT)
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
 
@@ -60,9 +63,20 @@ fn wait_for_backend(timeout: Duration) {
     }
 }
 
-fn kill_child(state: &Arc<Mutex<Option<Child>>>) {
+fn kill_child_tree(state: &Arc<Mutex<Option<Child>>>) {
     if let Ok(mut guard) = state.lock() {
         if let Some(mut child) = guard.take() {
+            #[cfg(target_os = "windows")]
+            {
+                let pid = child.id().to_string();
+                let _ = Command::new("taskkill")
+                    .args(["/F", "/T", "/PID", &pid])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -71,13 +85,13 @@ fn kill_child(state: &Arc<Mutex<Option<Child>>>) {
 
 fn main() {
     let child_state = Arc::new(Mutex::new(spawn_local_backend()));
-    wait_for_backend(Duration::from_secs(20));
+    wait_for_backend(Duration::from_secs(30));
 
     let cleanup_state = Arc::clone(&child_state);
     let app = tauri::Builder::default()
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
-                if let Ok(url) = "http://127.0.0.1:8000/".parse() {
+                if let Ok(url) = LOOPBACK_URL.parse() {
                     let _ = window.navigate(url);
                 }
             }
@@ -88,7 +102,7 @@ fn main() {
 
     app.run(move |_handle, event| {
         if let RunEvent::Exit | RunEvent::ExitRequested { .. } = event {
-            kill_child(&cleanup_state);
+            kill_child_tree(&cleanup_state);
         }
     });
 }

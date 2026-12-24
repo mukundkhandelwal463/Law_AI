@@ -1,6 +1,6 @@
 [package]
 name = "bharatlaw-ai-desktop"
-version = "0.1.0"
+version = "0.1.1"
 description = "BharatLaw AI Offline Windows 11 Desktop Shell (Tauri 2)"
 edition = "2021"
 
