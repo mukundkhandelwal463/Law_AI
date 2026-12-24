@@ -63,7 +63,14 @@ def _seed_int(seed_text: str) -> int:
 
 
 def _wobbly_pts(
-    x1: float, y1: float, x2: float, y2: float, *, rng: random.Random, amp: float = 1.35, step: float = 28.0
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    *,
+    rng: random.Random,
+    amp: float = 1.35,
+    step: float = 28.0,
 ) -> list[tuple[float, float]]:
     dx, dy = x2 - x1, y2 - y1
     dist = math.hypot(dx, dy)
@@ -104,7 +111,14 @@ def _wobbly_rect_svg_paths(x: float, y: float, w: float, h: float, seed: str) ->
     p1_parts = [_pts_to_svg_path(_wobbly_pts(*e, rng=rng, amp=1.35)) for e in edges]
     p2_parts = [
         _pts_to_svg_path(
-            _wobbly_pts(e[0] + rng.uniform(-0.8, 0.8), e[1] + rng.uniform(-0.8, 0.8), e[2] + rng.uniform(-0.8, 0.8), e[3] + rng.uniform(-0.8, 0.8), rng=rng, amp=1.6)
+            _wobbly_pts(
+                e[0] + rng.uniform(-0.8, 0.8),
+                e[1] + rng.uniform(-0.8, 0.8),
+                e[2] + rng.uniform(-0.8, 0.8),
+                e[3] + rng.uniform(-0.8, 0.8),
+                rng=rng,
+                amp=1.6,
+            )
         )
         for e in edges
     ]
@@ -133,27 +147,39 @@ def _esc(raw: str) -> str:
     return sax.escape(raw, {'"': "&quot;"})
 
 
-def _render_sketch_svg(title: str, subtitle: str, nodes: list[FlowchartNode], edges: list[FlowchartEdge]) -> str:
+def _render_sketch_svg(
+    title: str, subtitle: str, nodes: list[FlowchartNode], edges: list[FlowchartEdge]
+) -> str:
     """Render a crisp, warm hand-drawn pencil-sketch SVG flowchart with zero clipping."""
     out: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_SVG_W} {_SVG_H}" '
         f'width="100%" height="auto" role="img" aria-label="{_esc(title)}" '
-        'style="font-family: \'Segoe Print\', \'Comic Sans MS\', \'Bradley Hand\', Georgia, serif;">',
+        "style=\"font-family: 'Segoe Print', 'Comic Sans MS', 'Bradley Hand', Georgia, serif;\">",
         f'<rect x="0" y="0" width="{_SVG_W}" height="{_SVG_H}" rx="14" fill="{_PAPER_HEX}" stroke="{_GRAPHITE_HEX}" stroke-width="1.6" stroke-dasharray="10,2,6,2"/>',
     ]
 
     # Subtle pencil graph paper grid
     for gx in range(30, _SVG_W, 32):
-        out.append(f'<line x1="{gx}" y1="12" x2="{gx}" y2="{_SVG_H - 12}" stroke="{_GRID_HEX}" stroke-width="0.7"/>')
+        out.append(
+            f'<line x1="{gx}" y1="12" x2="{gx}" y2="{_SVG_H - 12}" stroke="{_GRID_HEX}" stroke-width="0.7"/>'
+        )
     for gy in range(28, _SVG_H, 32):
-        out.append(f'<line x1="12" y1="{gy}" x2="{_SVG_W - 12}" y2="{gy}" stroke="{_GRID_HEX}" stroke-width="0.7"/>')
+        out.append(
+            f'<line x1="12" y1="{gy}" x2="{_SVG_W - 12}" y2="{gy}" stroke="{_GRID_HEX}" stroke-width="0.7"/>'
+        )
 
     # Handwritten title header
-    out.append(f'<text x="34" y="40" font-size="20" font-weight="700" fill="{_GRAPHITE_HEX}">{_esc(title)}</text>')
-    out.append(f'<text x="34" y="61" font-size="11.5" fill="{_GRAPHITE_SOFT_HEX}">{_esc(subtitle)}</text>')
+    out.append(
+        f'<text x="34" y="40" font-size="20" font-weight="700" fill="{_GRAPHITE_HEX}">{_esc(title)}</text>'
+    )
+    out.append(
+        f'<text x="34" y="61" font-size="11.5" fill="{_GRAPHITE_SOFT_HEX}">{_esc(subtitle)}</text>'
+    )
     rng_hdr = _seeded_rng(title)
     hdr_line = _pts_to_svg_path(_wobbly_pts(32, 70, _SVG_W - 34, 70, rng=rng_hdr, amp=0.9))
-    out.append(f'<path d="{hdr_line}" fill="none" stroke="{_GRAPHITE_SOFT_HEX}" stroke-width="1.1"/>')
+    out.append(
+        f'<path d="{hdr_line}" fill="none" stroke="{_GRAPHITE_SOFT_HEX}" stroke-width="1.1"/>'
+    )
 
     node_map = {n.id: n for n in nodes}
 
@@ -166,7 +192,9 @@ def _render_sketch_svg(title: str, subtitle: str, nodes: list[FlowchartNode], ed
         x1, y1, x2, y2 = _edge_endpoints(src, dst)
         rng = _seeded_rng(f"{ed.source}->{ed.target}")
         pts = _wobbly_pts(x1, y1, x2, y2, rng=rng, amp=1.2)
-        out.append(f'<path d="{_pts_to_svg_path(pts)}" fill="none" stroke="{_GRAPHITE_HEX}" stroke-width="1.8" stroke-linecap="round"/>')
+        out.append(
+            f'<path d="{_pts_to_svg_path(pts)}" fill="none" stroke="{_GRAPHITE_HEX}" stroke-width="1.8" stroke-linecap="round"/>'
+        )
         ang = math.atan2(y2 - y1, x2 - x1)
         ah = 9.0
         lx = x2 - ah * math.cos(ang - 0.5)
@@ -180,8 +208,12 @@ def _render_sketch_svg(title: str, subtitle: str, nodes: list[FlowchartNode], ed
         if ed.label:
             mx, my = (x1 + x2) / 2, (y1 + y2) / 2 - 11
             bw = max(48, len(ed.label) * 5.8 + 12)
-            out.append(f'<rect x="{mx - bw / 2:.1f}" y="{my - 10:.1f}" width="{bw:.1f}" height="15" rx="4" fill="{_PAPER_HEX}" stroke="{_GRID_HEX}" stroke-width="0.9"/>')
-            out.append(f'<text x="{mx:.1f}" y="{my + 1:.1f}" text-anchor="middle" font-size="9.0" font-weight="600" fill="{_GRAPHITE_SOFT_HEX}">{_esc(ed.label)}</text>')
+            out.append(
+                f'<rect x="{mx - bw / 2:.1f}" y="{my - 10:.1f}" width="{bw:.1f}" height="15" rx="4" fill="{_PAPER_HEX}" stroke="{_GRID_HEX}" stroke-width="0.9"/>'
+            )
+            out.append(
+                f'<text x="{mx:.1f}" y="{my + 1:.1f}" text-anchor="middle" font-size="9.0" font-weight="600" fill="{_GRAPHITE_SOFT_HEX}">{_esc(ed.label)}</text>'
+            )
 
     # Draw pencil-sketch node cards
     for nd in nodes:
@@ -190,26 +222,40 @@ def _render_sketch_svg(title: str, subtitle: str, nodes: list[FlowchartNode], ed
 
         # Hand-sketched diagonal hatch shadow underneath
         for sx in range(int(x + 8), int(x + w + 5), 9):
-            out.append(f'<line x1="{sx}" y1="{y + h + 1}" x2="{sx - 5}" y2="{y + h + 7}" stroke="#CFC5AE" stroke-width="1.0"/>')
+            out.append(
+                f'<line x1="{sx}" y1="{y + h + 1}" x2="{sx - 5}" y2="{y + h + 7}" stroke="#CFC5AE" stroke-width="1.0"/>'
+            )
 
         # Organic filled card & highlighter top strip
-        out.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="8" fill="{fill}"/>')
-        out.append(f'<rect x="{x + 3:.1f}" y="{y + 3:.1f}" width="{w - 6:.1f}" height="28" rx="5" fill="{accent}" fill-opacity="0.28"/>')
+        out.append(
+            f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="8" fill="{fill}"/>'
+        )
+        out.append(
+            f'<rect x="{x + 3:.1f}" y="{y + 3:.1f}" width="{w - 6:.1f}" height="28" rx="5" fill="{accent}" fill-opacity="0.28"/>'
+        )
 
         p1, p2 = _wobbly_rect_svg_paths(x, y, w, h, nd.id)
-        out.append(f'<path d="{p1}" fill="none" stroke="{_GRAPHITE_HEX}" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>')
-        out.append(f'<path d="{p2}" fill="none" stroke="{_GRAPHITE_SOFT_HEX}" stroke-width="0.7" stroke-opacity="0.6" stroke-linejoin="round"/>')
+        out.append(
+            f'<path d="{p1}" fill="none" stroke="{_GRAPHITE_HEX}" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>'
+        )
+        out.append(
+            f'<path d="{p2}" fill="none" stroke="{_GRAPHITE_SOFT_HEX}" stroke-width="0.7" stroke-opacity="0.6" stroke-linejoin="round"/>'
+        )
 
         title_short = _compact(nd.title, 34).rstrip(".")
-        out.append(f'<text x="{x + 12:.1f}" y="{y + 22:.1f}" font-size="12" font-weight="700" fill="{_GRAPHITE_HEX}">{_esc(title_short)}</text>')
+        out.append(
+            f'<text x="{x + 12:.1f}" y="{y + 22:.1f}" font-size="12" font-weight="700" fill="{_GRAPHITE_HEX}">{_esc(title_short)}</text>'
+        )
 
         wrapped = _wrap_node_lines(nd.body, width=33, max_lines=6)
         for li, line in enumerate(wrapped):
-            out.append(f'<text x="{x + 12:.1f}" y="{y + 48 + li * 16:.1f}" font-size="10.5" fill="#22252A">{_esc(line)}</text>')
+            out.append(
+                f'<text x="{x + 12:.1f}" y="{y + 48 + li * 16:.1f}" font-size="10.5" fill="#22252A">{_esc(line)}</text>'
+            )
 
     out.append(
         f'<text x="{_SVG_W - 30}" y="{_SVG_H - 16}" text-anchor="end" font-size="9.5" fill="{_GRAPHITE_SOFT_HEX}">'
-        'BharatLaw AI Sketch Flowchart · Research Aid Only · Zero Fabricated Win %</text>'
+        "BharatLaw AI Sketch Flowchart · Research Aid Only · Zero Fabricated Win %</text>"
     )
     out.append("</svg>")
     return "\n".join(out)
@@ -223,7 +269,9 @@ def _compact(text: str, limit: int = 165) -> str:
     if len(clean) <= limit:
         return clean if clean[-1] in ".!?" else clean.rstrip(" ,;:-") + "."
     # Prefer ending on a sentence boundary inside limit
-    sent_end = max(clean.rfind(". ", 40, limit), clean.rfind("? ", 40, limit), clean.rfind("! ", 40, limit))
+    sent_end = max(
+        clean.rfind(". ", 40, limit), clean.rfind("? ", 40, limit), clean.rfind("! ", 40, limit)
+    )
     if sent_end >= 40:
         return clean[: sent_end + 1].strip()
     # Else stop at clean clause/word boundary and terminate with a period
@@ -245,7 +293,9 @@ def _wrap_node_lines(body: str, width: int = 33, max_lines: int = 6) -> list[str
     if joined and joined[-1] not in ".!?":
         end_p = joined.rfind(". ")
         if end_p > 35:
-            return textwrap.wrap(joined[: end_p + 1], width=width, break_long_words=False)[:max_lines]
+            return textwrap.wrap(joined[: end_p + 1], width=width, break_long_words=False)[
+                :max_lines
+            ]
         kept[-1] = kept[-1].rstrip(" ,;:-") + "."
     return kept
 
@@ -270,7 +320,11 @@ def build_agent3_flowcharts(
     regime_badge = (
         "BNS / BNSS / BSA 2023"
         if intake.criminal_regime == "BNS_BNSS_BSA_2023"
-        else ("IPC / CrPC / IEA 1872" if intake.criminal_regime == "IPC_CRPC_IEA_1872" else "Indian Civil & Const. Law")
+        else (
+            "IPC / CrPC / IEA 1872"
+            if intake.criminal_regime == "IPC_CRPC_IEA_1872"
+            else "Indian Civil & Const. Law"
+        )
     )
     date_lbl = intake.incident_date.strftime("%d %b %Y") if intake.incident_date else "Date needed"
     all_cases = (
@@ -279,9 +333,16 @@ def build_agent3_flowcharts(
         + analysis.similar_cases_mixed
     )
     issues_low = " ".join(intake.detected_issues).lower()
-    has_arrest = any(k in issues_low for k in ("arrest", "article 22", "warrant", "custody", "bail"))
-    has_ev = any(k in issues_low for k in ("evidence", "cctv", "electronic", "disclosure", "recovery", "cheque", "invoice"))
-    has_hurt = any(k in issues_low for k in ("house-breaking", "grievous hurt", "murder", "theft", "robbery"))
+    has_arrest = any(
+        k in issues_low for k in ("arrest", "article 22", "warrant", "custody", "bail")
+    )
+    has_ev = any(
+        k in issues_low
+        for k in ("evidence", "cctv", "electronic", "disclosure", "recovery", "cheque", "invoice")
+    )
+    has_hurt = any(
+        k in issues_low for k in ("house-breaking", "grievous hurt", "murder", "theft", "robbery")
+    )
     has_cheque = "cheque" in issues_low or "138" in issues_low
 
     charts: list[FlowchartDiagram] = []
@@ -297,12 +358,49 @@ def build_agent3_flowcharts(
         )
     )
     n1 = [
-        FlowchartNode(id="c1_n1", title="1. Facts & Law Cutoff", body=f"Incident: {date_lbl}. Law applied: {regime_badge}. Total issues: {len(intake.detected_issues)}.", tone="amber", col=0, row=0),
-        FlowchartNode(id="c1_n2", title="2. Core Legal Issues", body=subst_line, tone="sage", col=1, row=0),
-        FlowchartNode(id="c1_n3", title="3. Laws Verified", body=f"Matched {len(analysis.citations)} approved extracts across Acts, Constitution, and SC rulings.", tone="sky", col=2, row=0),
-        FlowchartNode(id="c1_n6", title="6. Final Check", body="Licensed advocate verifies official India Code and e-SCR PDFs before filing.", tone="slate", col=0, row=1),
-        FlowchartNode(id="c1_n5", title="5. Winning Strategy", body="Combine procedural safeguards, evidence limits, and precedent lessons lawfully.", tone="cream", col=1, row=1),
-        FlowchartNode(id="c1_n4", title="4. Case Strength", body=f"Label: {analysis.qualitative_strength.replace('_', ' ').title()}. No fake win %.", tone="rose", col=2, row=1),
+        FlowchartNode(
+            id="c1_n1",
+            title="1. Facts & Law Cutoff",
+            body=f"Incident: {date_lbl}. Law applied: {regime_badge}. Total issues: {len(intake.detected_issues)}.",
+            tone="amber",
+            col=0,
+            row=0,
+        ),
+        FlowchartNode(
+            id="c1_n2", title="2. Core Legal Issues", body=subst_line, tone="sage", col=1, row=0
+        ),
+        FlowchartNode(
+            id="c1_n3",
+            title="3. Laws Verified",
+            body=f"Matched {len(analysis.citations)} approved extracts across Acts, Constitution, and SC rulings.",
+            tone="sky",
+            col=2,
+            row=0,
+        ),
+        FlowchartNode(
+            id="c1_n6",
+            title="6. Final Check",
+            body="Licensed advocate verifies official India Code and e-SCR PDFs before filing.",
+            tone="slate",
+            col=0,
+            row=1,
+        ),
+        FlowchartNode(
+            id="c1_n5",
+            title="5. Winning Strategy",
+            body="Combine procedural safeguards, evidence limits, and precedent lessons lawfully.",
+            tone="cream",
+            col=1,
+            row=1,
+        ),
+        FlowchartNode(
+            id="c1_n4",
+            title="4. Case Strength",
+            body=f"Label: {analysis.qualitative_strength.replace('_', ' ').title()}. No fake win %.",
+            tone="rose",
+            col=2,
+            row=1,
+        ),
     ]
     e1 = [
         FlowchartEdge(source="c1_n1", target="c1_n2", label="Cutoff"),
@@ -324,12 +422,54 @@ def build_agent3_flowcharts(
     # 2. Arrest, Custody & Constitutional Rights Check (Dynamic!)
     if has_arrest:
         n2 = [
-            FlowchartNode(id="c2_n1", title="1. Arrest Trigger", body="Check FIR, CCTV, or complaint giving reasonable suspicion for a cognizable act.", tone="amber", col=0, row=0),
-            FlowchartNode(id="c2_n2", title="2. BNSS Arrest Test", body="Test whether warrantless arrest complied with BNSS statutory necessity rules.", tone="sky", col=1, row=0),
-            FlowchartNode(id="c2_n3", title="3. Art. 22(1) Grounds", body="Were clear written grounds of arrest served so the accused understood them?", tone="sage", col=2, row=0),
-            FlowchartNode(id="c2_n6", title="6. Police Burden", body="Supreme Court holds the agency must prove compliance, not the accused.", tone="sage", col=0, row=1),
-            FlowchartNode(id="c2_n5", title="5. Bail / Quash Path", body="If grounds were missing, arrest and remand are challenged immediately.", tone="cream", col=1, row=1),
-            FlowchartNode(id="c2_n4", title="4. 24-Hr Magistrate", body="Magistrate must check Article 22(1) compliance before ordering remand.", tone="rose", col=2, row=1),
+            FlowchartNode(
+                id="c2_n1",
+                title="1. Arrest Trigger",
+                body="Check FIR, CCTV, or complaint giving reasonable suspicion for a cognizable act.",
+                tone="amber",
+                col=0,
+                row=0,
+            ),
+            FlowchartNode(
+                id="c2_n2",
+                title="2. BNSS Arrest Test",
+                body="Test whether warrantless arrest complied with BNSS statutory necessity rules.",
+                tone="sky",
+                col=1,
+                row=0,
+            ),
+            FlowchartNode(
+                id="c2_n3",
+                title="3. Art. 22(1) Grounds",
+                body="Were clear written grounds of arrest served so the accused understood them?",
+                tone="sage",
+                col=2,
+                row=0,
+            ),
+            FlowchartNode(
+                id="c2_n6",
+                title="6. Police Burden",
+                body="Supreme Court holds the agency must prove compliance, not the accused.",
+                tone="sage",
+                col=0,
+                row=1,
+            ),
+            FlowchartNode(
+                id="c2_n5",
+                title="5. Bail / Quash Path",
+                body="If grounds were missing, arrest and remand are challenged immediately.",
+                tone="cream",
+                col=1,
+                row=1,
+            ),
+            FlowchartNode(
+                id="c2_n4",
+                title="4. 24-Hr Magistrate",
+                body="Magistrate must check Article 22(1) compliance before ordering remand.",
+                tone="rose",
+                col=2,
+                row=1,
+            ),
         ]
         e2 = [
             FlowchartEdge(source="c2_n1", target="c2_n2", label="Power"),
@@ -366,12 +506,39 @@ def build_agent3_flowcharts(
             else "Verify pre-dispute emails, ledger balance, and cheque signatory role."
         )
         n3 = [
-            FlowchartNode(id="c3_n1", title="1. Raw Exhibit", body="List every CCTV clip, weapon, cheque, invoice, or chat relied upon.", tone="slate", col=0, row=0),
-            FlowchartNode(id="c3_n2", title="2. Digital Auth", body=n3_item2, tone="sky", col=1, row=0),
-            FlowchartNode(id="c3_n3", title="3. Legal Limit", body=n3_item3, tone="amber", col=2, row=0),
-            FlowchartNode(id="c3_n6", title="6. Trial Value", body="Weak or uncertified records reduce prosecution weight lawfully at trial.", tone="sage", col=0, row=1),
-            FlowchartNode(id="c3_n5", title="5. Defence Audit", body="Flag missing seals, broken chain of custody, or interested witnesses.", tone="cream", col=1, row=1),
-            FlowchartNode(id="c3_n4", title="4. Corroboration", body=n3_item4, tone="rose", col=2, row=1),
+            FlowchartNode(
+                id="c3_n1",
+                title="1. Raw Exhibit",
+                body="List every CCTV clip, weapon, cheque, invoice, or chat relied upon.",
+                tone="slate",
+                col=0,
+                row=0,
+            ),
+            FlowchartNode(
+                id="c3_n2", title="2. Digital Auth", body=n3_item2, tone="sky", col=1, row=0
+            ),
+            FlowchartNode(
+                id="c3_n3", title="3. Legal Limit", body=n3_item3, tone="amber", col=2, row=0
+            ),
+            FlowchartNode(
+                id="c3_n6",
+                title="6. Trial Value",
+                body="Weak or uncertified records reduce prosecution weight lawfully at trial.",
+                tone="sage",
+                col=0,
+                row=1,
+            ),
+            FlowchartNode(
+                id="c3_n5",
+                title="5. Defence Audit",
+                body="Flag missing seals, broken chain of custody, or interested witnesses.",
+                tone="cream",
+                col=1,
+                row=1,
+            ),
+            FlowchartNode(
+                id="c3_n4", title="4. Corroboration", body=n3_item4, tone="rose", col=2, row=1
+            ),
         ]
         e3 = [
             FlowchartEdge(source="c3_n1", target="c3_n2", label="Certify"),
@@ -395,14 +562,63 @@ def build_agent3_flowcharts(
         c_first = all_cases[0]
         c_second = all_cases[1] if len(all_cases) > 1 else None
         n4 = [
-            FlowchartNode(id="c4_n1", title="SC Case 1", body=_compact(f"{c_first.case_title or c_first.title}. {c_first.neutral_citation or ''}", 135), tone="sage", col=0, row=0),
-            FlowchartNode(id="c4_n2", title="Issue Raised", body=_compact(c_first.issue_summary or c_first.outcome_label or "Constitutional or statutory issue examined.", 135), tone="sky", col=1, row=0),
-            FlowchartNode(id="c4_n3", title="How Decided", body=_compact(c_first.outcome_label or c_first.how_decided or "See full reasoning in Section 5.", 135), tone="amber", col=2, row=0),
-            FlowchartNode(id="c4_n6", title="Apply To Case", body=_compact(c_first.lesson_for_this_case or "Cite verified holding after reading full e-SCR PDF.", 135), tone="sage", col=0, row=1),
+            FlowchartNode(
+                id="c4_n1",
+                title="SC Case 1",
+                body=_compact(
+                    f"{c_first.case_title or c_first.title}. {c_first.neutral_citation or ''}", 135
+                ),
+                tone="sage",
+                col=0,
+                row=0,
+            ),
+            FlowchartNode(
+                id="c4_n2",
+                title="Issue Raised",
+                body=_compact(
+                    c_first.issue_summary
+                    or c_first.outcome_label
+                    or "Constitutional or statutory issue examined.",
+                    135,
+                ),
+                tone="sky",
+                col=1,
+                row=0,
+            ),
+            FlowchartNode(
+                id="c4_n3",
+                title="How Decided",
+                body=_compact(
+                    c_first.outcome_label
+                    or c_first.how_decided
+                    or "See full reasoning in Section 5.",
+                    135,
+                ),
+                tone="amber",
+                col=2,
+                row=0,
+            ),
+            FlowchartNode(
+                id="c4_n6",
+                title="Apply To Case",
+                body=_compact(
+                    c_first.lesson_for_this_case
+                    or "Cite verified holding after reading full e-SCR PDF.",
+                    135,
+                ),
+                tone="sage",
+                col=0,
+                row=1,
+            ),
             FlowchartNode(
                 id="c4_n5",
                 title="SC Case 2 Lesson" if c_second else "Check Opposing View",
-                body=_compact(c_second.lesson_for_this_case if (c_second and c_second.lesson_for_this_case) else "Compare facts carefully before relying on any precedent.", 135),
+                body=_compact(
+                    c_second.lesson_for_this_case
+                    if (c_second and c_second.lesson_for_this_case)
+                    else "Compare facts carefully before relying on any precedent.",
+                    135,
+                ),
                 tone="cream",
                 col=1,
                 row=1,
@@ -410,7 +626,12 @@ def build_agent3_flowcharts(
             FlowchartNode(
                 id="c4_n4",
                 title="SC Case 2" if c_second else "Official PDF Check",
-                body=_compact(f"{c_second.case_title or c_second.title}. {c_second.outcome_label or ''}" if c_second else "Download official e-SCR judgment PDF to confirm final order.", 135),
+                body=_compact(
+                    f"{c_second.case_title or c_second.title}. {c_second.outcome_label or ''}"
+                    if c_second
+                    else "Download official e-SCR judgment PDF to confirm final order.",
+                    135,
+                ),
                 tone="rose",
                 col=2,
                 row=1,
@@ -435,12 +656,54 @@ def build_agent3_flowcharts(
 
     # 5. Documents, Reports & Action Roadmap (ALWAYS)
     n5 = [
-        FlowchartNode(id="c5_n1", title="1. Missing Records", body=f"Currently {len(intake.missing_facts)} critical record(s) need certified copies or verification.", tone="rose", col=0, row=0),
-        FlowchartNode(id="c5_n2", title="2. Docs Checklist", body=f"Collect all {len(analysis.required_documents)} items listed in Section 4 before drafting.", tone="slate", col=1, row=0),
-        FlowchartNode(id="c5_n3", title="3. Reports & Books", body=f"{len(analysis.reference_reports)} public report(s) linked. Licensed books: {len(analysis.licensed_book_chapters)}.", tone="amber", col=2, row=0),
-        FlowchartNode(id="c5_n6", title="6. Filing Readiness", body="Final review with counsel: exact dates, forum, limitation, and relief sought.", tone="sage", col=0, row=1),
-        FlowchartNode(id="c5_n5", title="5. Hearing Prep", body="Draft chronology, primary submissions, and answers to opponent's points.", tone="sky", col=1, row=1),
-        FlowchartNode(id="c5_n4", title="4. Opposing Risks", body="Anticipate injury, recovery, digital records, or timeline objections early.", tone="cream", col=2, row=1),
+        FlowchartNode(
+            id="c5_n1",
+            title="1. Missing Records",
+            body=f"Currently {len(intake.missing_facts)} critical record(s) need certified copies or verification.",
+            tone="rose",
+            col=0,
+            row=0,
+        ),
+        FlowchartNode(
+            id="c5_n2",
+            title="2. Docs Checklist",
+            body=f"Collect all {len(analysis.required_documents)} items listed in Section 4 before drafting.",
+            tone="slate",
+            col=1,
+            row=0,
+        ),
+        FlowchartNode(
+            id="c5_n3",
+            title="3. Reports & Books",
+            body=f"{len(analysis.reference_reports)} public report(s) linked. Licensed books: {len(analysis.licensed_book_chapters)}.",
+            tone="amber",
+            col=2,
+            row=0,
+        ),
+        FlowchartNode(
+            id="c5_n6",
+            title="6. Filing Readiness",
+            body="Final review with counsel: exact dates, forum, limitation, and relief sought.",
+            tone="sage",
+            col=0,
+            row=1,
+        ),
+        FlowchartNode(
+            id="c5_n5",
+            title="5. Hearing Prep",
+            body="Draft chronology, primary submissions, and answers to opponent's points.",
+            tone="sky",
+            col=1,
+            row=1,
+        ),
+        FlowchartNode(
+            id="c5_n4",
+            title="4. Opposing Risks",
+            body="Anticipate injury, recovery, digital records, or timeline objections early.",
+            tone="cream",
+            col=2,
+            row=1,
+        ),
     ]
     e5 = [
         FlowchartEdge(source="c5_n1", target="c5_n2", label="Collect"),
@@ -464,7 +727,13 @@ def build_agent3_flowcharts(
 def _rl_wobbly_polyline(
     pts: list[tuple[float, float]], *, stroke_color: colors.Color, width: float = 1.15
 ) -> Path:
-    p = Path(fillColor=None, strokeColor=stroke_color, strokeWidth=width, strokeLineCap=1, strokeLineJoin=1)
+    p = Path(
+        fillColor=None,
+        strokeColor=stroke_color,
+        strokeWidth=width,
+        strokeLineCap=1,
+        strokeLineJoin=1,
+    )
     p.moveTo(pts[0][0], pts[0][1])
     for x, y in pts[1:]:
         p.lineTo(x, y)
@@ -488,16 +757,47 @@ def build_sketch_drawing_rl(diagram: FlowchartDiagram, target_w: float, target_h
     graphite = colors.HexColor(_GRAPHITE_HEX)
     soft = colors.HexColor(_GRAPHITE_SOFT_HEX)
 
-    grp.add(Rect(0, 0, _SVG_W, _SVG_H, rx=12, ry=12, fillColor=paper, strokeColor=graphite, strokeWidth=1.4))
+    grp.add(
+        Rect(
+            0,
+            0,
+            _SVG_W,
+            _SVG_H,
+            rx=12,
+            ry=12,
+            fillColor=paper,
+            strokeColor=graphite,
+            strokeWidth=1.4,
+        )
+    )
     for gx in range(30, _SVG_W, 32):
         grp.add(Line(gx, 12, gx, _SVG_H - 12, strokeColor=grid, strokeWidth=0.6))
     for gy in range(28, _SVG_H, 32):
         grp.add(Line(12, _y(gy), _SVG_W - 12, _y(gy), strokeColor=grid, strokeWidth=0.6))
 
-    grp.add(String(32, _y(40), diagram.title, fontName="Helvetica-Bold", fontSize=17, fillColor=graphite))
-    grp.add(String(32, _y(60), diagram.subtitle, fontName="Helvetica-Oblique", fontSize=10.5, fillColor=soft))
+    grp.add(
+        String(
+            32, _y(40), diagram.title, fontName="Helvetica-Bold", fontSize=17, fillColor=graphite
+        )
+    )
+    grp.add(
+        String(
+            32,
+            _y(60),
+            diagram.subtitle,
+            fontName="Helvetica-Oblique",
+            fontSize=10.5,
+            fillColor=soft,
+        )
+    )
     rng_h = _seeded_rng(diagram.title)
-    grp.add(_rl_wobbly_polyline([(px, _y(py)) for px, py in _wobbly_pts(32, 70, _SVG_W - 34, 70, rng=rng_h, amp=0.9)], stroke_color=soft, width=1.0))
+    grp.add(
+        _rl_wobbly_polyline(
+            [(px, _y(py)) for px, py in _wobbly_pts(32, 70, _SVG_W - 34, 70, rng=rng_h, amp=0.9)],
+            stroke_color=soft,
+            width=1.0,
+        )
+    )
 
     node_map = {n.id: n for n in diagram.nodes}
     for ed in diagram.edges:
@@ -513,12 +813,41 @@ def build_sketch_drawing_rl(diagram: FlowchartDiagram, target_w: float, target_h
         ah = 9.0
         lx, ly = x2 - ah * math.cos(ang - 0.5), y2 - ah * math.sin(ang - 0.5)
         rx, ry = x2 - ah * math.cos(ang + 0.5), y2 - ah * math.sin(ang + 0.5)
-        grp.add(Polygon(points=[lx, _y(ly), x2, _y(y2), rx, _y(ry)], fillColor=graphite, strokeColor=graphite, strokeWidth=0.6))
+        grp.add(
+            Polygon(
+                points=[lx, _y(ly), x2, _y(y2), rx, _y(ry)],
+                fillColor=graphite,
+                strokeColor=graphite,
+                strokeWidth=0.6,
+            )
+        )
         if ed.label:
             mx, my = (x1 + x2) / 2, (y1 + y2) / 2 - 11
             bw = max(48, len(ed.label) * 5.6 + 10)
-            grp.add(Rect(mx - bw / 2, _y(my + 5), bw, 14, rx=3, ry=3, fillColor=paper, strokeColor=grid, strokeWidth=0.8))
-            grp.add(String(mx, _y(my + 1), ed.label, textAnchor="middle", fontName="Helvetica-Bold", fontSize=7.8, fillColor=soft))
+            grp.add(
+                Rect(
+                    mx - bw / 2,
+                    _y(my + 5),
+                    bw,
+                    14,
+                    rx=3,
+                    ry=3,
+                    fillColor=paper,
+                    strokeColor=grid,
+                    strokeWidth=0.8,
+                )
+            )
+            grp.add(
+                String(
+                    mx,
+                    _y(my + 1),
+                    ed.label,
+                    textAnchor="middle",
+                    fontName="Helvetica-Bold",
+                    fontSize=7.8,
+                    fillColor=soft,
+                )
+            )
 
     for nd in diagram.nodes:
         x, y, w, h = _node_rect(nd)
@@ -528,24 +857,83 @@ def build_sketch_drawing_rl(diagram: FlowchartDiagram, target_w: float, target_h
 
         # Diagonal pencil hatch shadow
         for sx in range(int(x + 8), int(x + w + 5), 9):
-            grp.add(Line(sx, _y(y + h + 1), sx - 5, _y(y + h + 7), strokeColor=colors.HexColor("#CFC5AE"), strokeWidth=0.9))
+            grp.add(
+                Line(
+                    sx,
+                    _y(y + h + 1),
+                    sx - 5,
+                    _y(y + h + 7),
+                    strokeColor=colors.HexColor("#CFC5AE"),
+                    strokeWidth=0.9,
+                )
+            )
 
         grp.add(Rect(x, _y(y + h), w, h, rx=7, ry=7, fillColor=fill_c, strokeColor=None))
-        grp.add(Rect(x + 3, _y(y + 30), w - 6, 26, rx=4, ry=4, fillColor=acc_c, strokeColor=None, fillOpacity=0.26))
+        grp.add(
+            Rect(
+                x + 3,
+                _y(y + 30),
+                w - 6,
+                26,
+                rx=4,
+                ry=4,
+                fillColor=acc_c,
+                strokeColor=None,
+                fillOpacity=0.26,
+            )
+        )
 
         rng = _seeded_rng(nd.id)
-        for e in ((x, y, x + w, y), (x + w, y, x + w, y + h), (x + w, y + h, x, y + h), (x, y + h, x, y)):
+        for e in (
+            (x, y, x + w, y),
+            (x + w, y, x + w, y + h),
+            (x + w, y + h, x, y + h),
+            (x, y + h, x, y),
+        ):
             p1 = [(px, _y(py)) for px, py in _wobbly_pts(*e, rng=rng, amp=1.3)]
-            p2 = [(px, _y(py)) for px, py in _wobbly_pts(e[0] + 0.7, e[1] - 0.6, e[2] - 0.6, e[3] + 0.7, rng=rng, amp=1.5)]
+            p2 = [
+                (px, _y(py))
+                for px, py in _wobbly_pts(
+                    e[0] + 0.7, e[1] - 0.6, e[2] - 0.6, e[3] + 0.7, rng=rng, amp=1.5
+                )
+            ]
             grp.add(_rl_wobbly_polyline(p1, stroke_color=graphite, width=1.5))
             grp.add(_rl_wobbly_polyline(p2, stroke_color=soft, width=0.6))
 
         title_short = _compact(nd.title, 34).rstrip(".")
-        grp.add(String(x + 12, _y(y + 22), title_short, fontName="Helvetica-Bold", fontSize=11.5, fillColor=graphite))
+        grp.add(
+            String(
+                x + 12,
+                _y(y + 22),
+                title_short,
+                fontName="Helvetica-Bold",
+                fontSize=11.5,
+                fillColor=graphite,
+            )
+        )
         for li, line in enumerate(_wrap_node_lines(nd.body, width=33, max_lines=6)):
-            grp.add(String(x + 12, _y(y + 48 + li * 16), line, fontName="Helvetica", fontSize=9.8, fillColor=colors.HexColor("#22252A")))
+            grp.add(
+                String(
+                    x + 12,
+                    _y(y + 48 + li * 16),
+                    line,
+                    fontName="Helvetica",
+                    fontSize=9.8,
+                    fillColor=colors.HexColor("#22252A"),
+                )
+            )
 
-    grp.add(String(_SVG_W - 28, _y(_SVG_H - 16), "BharatLaw AI Sketch Flowchart · Research Aid Only · Zero Fabricated Win %", textAnchor="end", fontName="Helvetica-Oblique", fontSize=8.8, fillColor=soft))
+    grp.add(
+        String(
+            _SVG_W - 28,
+            _y(_SVG_H - 16),
+            "BharatLaw AI Sketch Flowchart · Research Aid Only · Zero Fabricated Win %",
+            textAnchor="end",
+            fontName="Helvetica-Oblique",
+            fontSize=8.8,
+            fillColor=soft,
+        )
+    )
     drawing.add(grp)
     return drawing
 
@@ -591,7 +979,9 @@ def _safe_href(url: str | None, fallback: str = "https://indiacode.gov.in/") -> 
     return sax.escape(fallback, {'"': "&quot;"})
 
 
-def _link_markup(url: str | None, label: str = "Official Source", fallback: str = "https://indiacode.gov.in/") -> str:
+def _link_markup(
+    url: str | None, label: str = "Official Source", fallback: str = "https://indiacode.gov.in/"
+) -> str:
     href = _safe_href(url, fallback)
     return f'<a href="{href}" color="#1D4ED8"><u>{sax.escape(label)}</u></a>'
 
@@ -608,7 +998,12 @@ def _why_provision_matters(heading: str, excerpt: str) -> str:
         return "Governs when police may lawfully arrest without a warrant in cognizable offences under BNSS 2023."
     if "sakshya" in hay and ("confession" in hay or "discovery" in hay or "secrecy" in hay):
         return "Restricts admissibility of statements/confessions in police custody strictly to verified legal exceptions and discovered facts."
-    if "sakshya" in hay or "digital signature" in hay or "public documents" in hay or "electronic" in hay:
+    if (
+        "sakshya" in hay
+        or "digital signature" in hay
+        or "public documents" in hay
+        or "electronic" in hay
+    ):
         return "Sets authentication, certification, and documentary proof rules for electronic/CCTV & public records."
     if "114" in hay or "116" in hay or "117" in hay or "118" in hay or "grievous hurt" in hay:
         return "Classifies hurt, grievous hurt, and dangerous-weapon injury offences used to evaluate medical/MLC findings."
@@ -640,16 +1035,76 @@ def build_workflow_pdf(payload: WorkflowAnalysisResponse) -> tuple[bytes, str, i
     tint_sky = colors.HexColor("#EFF6FF")
     tint_rose = colors.HexColor("#FEF2F2")
 
-    st_kicker = ParagraphStyle("WKick", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.8, textColor=colors.HexColor("#B45309"), spaceAfter=4)
-    st_title = ParagraphStyle("WTitle", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=17.5, leading=21.5, textColor=navy, alignment=0, spaceAfter=6)
-    st_h = ParagraphStyle("WH", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=12.0, leading=15, textColor=navy, spaceBefore=11, spaceAfter=5)
-    st_sub = ParagraphStyle("WSub", parent=styles["Heading3"], fontName="Helvetica-Bold", fontSize=9.5, leading=12.5, textColor=navy_mid, spaceBefore=4, spaceAfter=2)
-    st_body = ParagraphStyle("WBody", parent=styles["BodyText"], fontName=font_name, fontSize=8.8, leading=12.8, textColor=colors.HexColor("#1E293B"), spaceAfter=3.5)
-    st_small = ParagraphStyle("WSmall", parent=st_body, fontName=font_name, fontSize=8.0, leading=11.0, textColor=slate, spaceAfter=2)
-    st_note = ParagraphStyle("WNote", parent=styles["Italic"], fontName="Helvetica-Oblique", fontSize=7.9, leading=10.8, textColor=colors.HexColor("#78350F"), spaceAfter=2)
+    st_kicker = ParagraphStyle(
+        "WKick",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=7.8,
+        textColor=colors.HexColor("#B45309"),
+        spaceAfter=4,
+    )
+    st_title = ParagraphStyle(
+        "WTitle",
+        parent=styles["Title"],
+        fontName="Helvetica-Bold",
+        fontSize=17.5,
+        leading=21.5,
+        textColor=navy,
+        alignment=0,
+        spaceAfter=6,
+    )
+    st_h = ParagraphStyle(
+        "WH",
+        parent=styles["Heading2"],
+        fontName="Helvetica-Bold",
+        fontSize=12.0,
+        leading=15,
+        textColor=navy,
+        spaceBefore=11,
+        spaceAfter=5,
+    )
+    st_sub = ParagraphStyle(
+        "WSub",
+        parent=styles["Heading3"],
+        fontName="Helvetica-Bold",
+        fontSize=9.5,
+        leading=12.5,
+        textColor=navy_mid,
+        spaceBefore=4,
+        spaceAfter=2,
+    )
+    st_body = ParagraphStyle(
+        "WBody",
+        parent=styles["BodyText"],
+        fontName=font_name,
+        fontSize=8.8,
+        leading=12.8,
+        textColor=colors.HexColor("#1E293B"),
+        spaceAfter=3.5,
+    )
+    st_small = ParagraphStyle(
+        "WSmall",
+        parent=st_body,
+        fontName=font_name,
+        fontSize=8.0,
+        leading=11.0,
+        textColor=slate,
+        spaceAfter=2,
+    )
+    st_note = ParagraphStyle(
+        "WNote",
+        parent=styles["Italic"],
+        fontName="Helvetica-Oblique",
+        fontSize=7.9,
+        leading=10.8,
+        textColor=colors.HexColor("#78350F"),
+        spaceAfter=2,
+    )
     st_cell = ParagraphStyle("WCell", parent=st_body, fontSize=8.0, leading=10.8, spaceAfter=0)
     st_cell_b = ParagraphStyle("WCellB", parent=st_cell, fontName="Helvetica-Bold", textColor=navy)
-    st_hdr_w = ParagraphStyle("WHdrW", parent=st_cell, fontName="Helvetica-Bold", textColor=colors.white)
+    st_hdr_w = ParagraphStyle(
+        "WHdrW", parent=st_cell, fontName="Helvetica-Bold", textColor=colors.white
+    )
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -670,11 +1125,17 @@ def build_workflow_pdf(payload: WorkflowAnalysisResponse) -> tuple[bytes, str, i
     accent_bar.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), navy)]))
     story.append(accent_bar)
     story.append(Spacer(1, 7))
-    story.append(Paragraph("BHARATLAW AI  ·  CASE RESEARCH, STRATEGY &amp; FLOWCHART BRIEF", st_kicker))
+    story.append(
+        Paragraph("BHARATLAW AI  ·  CASE RESEARCH, STRATEGY &amp; FLOWCHART BRIEF", st_kicker)
+    )
     story.append(Paragraph(sax.escape(payload.intake.title), st_title))
 
     domains_lbl = ", ".join(_friendly_domain(d) for d in payload.intake.legal_domains)
-    inc_lbl = payload.intake.incident_date.strftime("%d %B %Y") if payload.intake.incident_date else "Not specified"
+    inc_lbl = (
+        payload.intake.incident_date.strftime("%d %B %Y")
+        if payload.intake.incident_date
+        else "Not specified"
+    )
     strength_lbl = payload.analysis.qualitative_strength.replace("_", " ").title()
     meta_tbl = Table(
         [
@@ -692,7 +1153,9 @@ def build_workflow_pdf(payload: WorkflowAnalysisResponse) -> tuple[bytes, str, i
             ],
             [
                 Paragraph("Sources Checked", st_cell_b),
-                Paragraph(f"{len(payload.analysis.citations)} verified law / judgment extracts", st_cell),
+                Paragraph(
+                    f"{len(payload.analysis.citations)} verified law / judgment extracts", st_cell
+                ),
                 Paragraph("Prepared On", st_cell_b),
                 Paragraph(sax.escape(ts), st_cell),
             ],
@@ -714,101 +1177,193 @@ def build_workflow_pdf(payload: WorkflowAnalysisResponse) -> tuple[bytes, str, i
     story.append(Spacer(1, 6))
 
     pol_tbl = Table(
-        [[Paragraph(
-            f"<b>Honest Case-Strength Note:</b> {sax.escape(payload.analysis.strength_explanation)} "
-            f"<i>(No numeric '% chance of winning' is fabricated by AI; verify all strategy with a licensed advocate.)</i>",
-            st_note,
-        )]],
+        [
+            [
+                Paragraph(
+                    f"<b>Honest Case-Strength Note:</b> {sax.escape(payload.analysis.strength_explanation)} "
+                    f"<i>(No numeric '% chance of winning' is fabricated by AI; verify all strategy with a licensed advocate.)</i>",
+                    st_note,
+                )
+            ]
+        ],
         colWidths=[content_w],
     )
-    pol_tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), gold_bg), ("BOX", (0, 0), (-1, -1), 0.7, gold_border), ("PADDING", (0, 0), (-1, -1), 6)]))
+    pol_tbl.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), gold_bg),
+                ("BOX", (0, 0), (-1, -1), 0.7, gold_border),
+                ("PADDING", (0, 0), (-1, -1), 6),
+            ]
+        )
+    )
     story.append(pol_tbl)
 
     # 1. Case Overview & Legal Issues
     story.append(Paragraph("1. Case Overview &amp; Key Legal Questions", st_h))
     story.append(Paragraph(sax.escape(payload.intake.cleaned_summary), st_body))
-    story.append(Paragraph(f"<b>Why This Law Applies:</b> {sax.escape(payload.intake.regime_explanation)}", st_small))
+    story.append(
+        Paragraph(
+            f"<b>Why This Law Applies:</b> {sax.escape(payload.intake.regime_explanation)}",
+            st_small,
+        )
+    )
     if payload.intake.prompt_injection_warning:
-        story.append(Paragraph("<b>Document Safety Check:</b> An instruction-like line inside the uploaded document was ignored; only factual content was analyzed.", st_note))
+        story.append(
+            Paragraph(
+                "<b>Document Safety Check:</b> An instruction-like line inside the uploaded document was ignored; only factual content was analyzed.",
+                st_note,
+            )
+        )
     for iss in payload.intake.detected_issues:
         story.append(Paragraph(f"&bull;&nbsp; {sax.escape(iss)}", st_body))
 
     # 2. How to Win / Strengthen the Case — 5-Step Lawful Strategy
-    story.append(Paragraph("2. How to Win &amp; Strengthen This Case (Step-by-Step Strategy)", st_h))
-    story.append(Paragraph("Lawful, evidence-driven roadmap covering primary grounds, procedural safeguards, evidence challenges, and trial preparation:", st_small))
+    story.append(
+        Paragraph("2. How to Win &amp; Strengthen This Case (Step-by-Step Strategy)", st_h)
+    )
+    story.append(
+        Paragraph(
+            "Lawful, evidence-driven roadmap covering primary grounds, procedural safeguards, evidence challenges, and trial preparation:",
+            st_small,
+        )
+    )
     for step in payload.analysis.strategy_roadmap:
         bullets = "<br/>".join(f"&bull;&nbsp; {sax.escape(a)}" for a in step.action_steps)
-        caution_html = f'<br/><font color="#78350F"><i>Watch out: {sax.escape(step.caution)}</i></font>' if step.caution else ""
+        caution_html = (
+            f'<br/><font color="#78350F"><i>Watch out: {sax.escape(step.caution)}</i></font>'
+            if step.caution
+            else ""
+        )
         card = Table(
-            [[Paragraph(
-                f'<b><font color="#0F2942">{sax.escape(step.phase)} — {sax.escape(step.title)}</font></b><br/>'
-                f'<font size="7.8" color="#475569">{sax.escape(step.legal_basis)}</font><br/>'
-                f'{bullets}{caution_html}',
-                st_cell,
-            )]],
+            [
+                [
+                    Paragraph(
+                        f'<b><font color="#0F2942">{sax.escape(step.phase)} — {sax.escape(step.title)}</font></b><br/>'
+                        f'<font size="7.8" color="#475569">{sax.escape(step.legal_basis)}</font><br/>'
+                        f"{bullets}{caution_html}",
+                        st_cell,
+                    )
+                ]
+            ],
             colWidths=[content_w],
         )
-        card.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), soft_bg), ("LINEBEFORE", (0, 0), (0, -1), 2.5, navy_mid), ("BOX", (0, 0), (-1, -1), 0.4, border_c), ("PADDING", (0, 0), (-1, -1), 6)]))
+        card.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, -1), soft_bg),
+                    ("LINEBEFORE", (0, 0), (0, -1), 2.5, navy_mid),
+                    ("BOX", (0, 0), (-1, -1), 0.4, border_c),
+                    ("PADDING", (0, 0), (-1, -1), 6),
+                ]
+            )
+        )
         story.append(KeepTogether([card, Spacer(1, 4)]))
 
-    story.append(KeepTogether([
-        Paragraph("Key Defences &amp; Remedies to Examine", st_sub),
-        Paragraph(sax.escape(payload.analysis.defenses_and_remedies), st_body),
-    ]))
+    story.append(
+        KeepTogether(
+            [
+                Paragraph("Key Defences &amp; Remedies to Examine", st_sub),
+                Paragraph(sax.escape(payload.analysis.defenses_and_remedies), st_body),
+            ]
+        )
+    )
 
     # 3. Applicable Acts, Sections & Constitutional Provisions (Clean Table + Clickable Links)
     story.append(Paragraph("3. Applicable Acts, Sections &amp; Constitutional Provisions", st_h))
     stat_cits = [c for c in payload.analysis.citations if c.source_type != "judgment"]
     if stat_cits:
-        st_rows = [[
-            Paragraph("Act / Provision", st_hdr_w),
-            Paragraph("How It Helps / Verified Extract", st_hdr_w),
-            Paragraph("Official Link", st_hdr_w),
-        ]]
+        st_rows = [
+            [
+                Paragraph("Act / Provision", st_hdr_w),
+                Paragraph("How It Helps / Verified Extract", st_hdr_w),
+                Paragraph("Official Link", st_hdr_w),
+            ]
+        ]
         for c in stat_cits[:8]:
             why = _why_provision_matters(c.heading_path, c.quoted_text)
-            st_rows.append([
-                Paragraph(f"<b>{sax.escape(c.heading_path)}</b><br/><font size='7.2' color='#475569'>{c.authority_level.upper()}</font>", st_cell),
-                Paragraph(f"{sax.escape(why)}<br/><i>&ldquo;{sax.escape(c.quoted_text)}&rdquo;</i>", st_cell),
-                Paragraph(_link_markup(c.source_url, "Open Source"), st_cell),
-            ])
+            st_rows.append(
+                [
+                    Paragraph(
+                        f"<b>{sax.escape(c.heading_path)}</b><br/><font size='7.2' color='#475569'>{c.authority_level.upper()}</font>",
+                        st_cell,
+                    ),
+                    Paragraph(
+                        f"{sax.escape(why)}<br/><i>&ldquo;{sax.escape(c.quoted_text)}&rdquo;</i>",
+                        st_cell,
+                    ),
+                    Paragraph(_link_markup(c.source_url, "Open Source"), st_cell),
+                ]
+            )
         st_tbl = Table(st_rows, colWidths=[48 * mm, 108 * mm, 22 * mm], repeatRows=1)
-        st_tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), navy),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, soft_bg]),
-            ("GRID", (0, 0), (-1, -1), 0.4, border_c),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("PADDING", (0, 0), (-1, -1), 4.5),
-        ]))
+        st_tbl.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), navy),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, soft_bg]),
+                    ("GRID", (0, 0), (-1, -1), 0.4, border_c),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("PADDING", (0, 0), (-1, -1), 4.5),
+                ]
+            )
+        )
         story.append(st_tbl)
     else:
         story.append(Paragraph("No statutory provisions retrieved for this query.", st_body))
 
     # 4. Required Documents Checklist Table
     story.append(Paragraph("4. Documents &amp; Evidence Required to Support the Case", st_h))
-    doc_rows = [[Paragraph("Check", st_hdr_w), Paragraph("Required Document / Record", st_hdr_w), Paragraph("Status", st_hdr_w)]]
+    doc_rows = [
+        [
+            Paragraph("Check", st_hdr_w),
+            Paragraph("Required Document / Record", st_hdr_w),
+            Paragraph("Status", st_hdr_w),
+        ]
+    ]
     for item in payload.analysis.required_documents:
         chk_box = Table([[""]], colWidths=[3.8 * mm], rowHeights=[3.8 * mm])
-        chk_box.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.75, navy_mid), ("BACKGROUND", (0, 0), (-1, -1), colors.white)]))
-        doc_rows.append([
-            chk_box,
-            Paragraph(sax.escape(item), st_cell),
-            Paragraph("Collect / Verify", st_small),
-        ])
+        chk_box.setStyle(
+            TableStyle(
+                [
+                    ("BOX", (0, 0), (-1, -1), 0.75, navy_mid),
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+                ]
+            )
+        )
+        doc_rows.append(
+            [
+                chk_box,
+                Paragraph(sax.escape(item), st_cell),
+                Paragraph("Collect / Verify", st_small),
+            ]
+        )
     doc_tbl = Table(doc_rows, colWidths=[15 * mm, 137 * mm, 26 * mm], repeatRows=1)
-    doc_tbl.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), navy_mid),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, soft_bg]),
-        ("GRID", (0, 0), (-1, -1), 0.4, border_c),
-        ("ALIGN", (0, 0), (0, -1), "CENTER"),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("PADDING", (0, 0), (-1, -1), 4.5),
-    ]))
+    doc_tbl.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), navy_mid),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, soft_bg]),
+                ("GRID", (0, 0), (-1, -1), 0.4, border_c),
+                ("ALIGN", (0, 0), (0, -1), "CENTER"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("PADDING", (0, 0), (-1, -1), 4.5),
+            ]
+        )
+    )
     story.append(doc_tbl)
 
     # 5. Similar Cases & Judicial Precedents (Detailed Breakdown: Issue, How Decided, Lesson & Link)
-    story.append(Paragraph("5. Similar Cases &amp; Court Precedents (How Decided, Lessons &amp; Links)", st_h))
-    story.append(Paragraph("Each precedent below is extracted directly from stored Supreme Court judgment records so you can see the issue raised, how the Court decided it (what won or lost), and the exact takeaway for this case:", st_small))
+    story.append(
+        Paragraph(
+            "5. Similar Cases &amp; Court Precedents (How Decided, Lessons &amp; Links)", st_h
+        )
+    )
+    story.append(
+        Paragraph(
+            "Each precedent below is extracted directly from stored Supreme Court judgment records so you can see the issue raised, how the Court decided it (what won or lost), and the exact takeaway for this case:",
+            st_small,
+        )
+    )
     any_cases = False
     for label, tint, items in (
         ("Favourable / Relief Granted", tint_sage, payload.analysis.similar_cases_favourable),
@@ -819,35 +1374,71 @@ def build_workflow_pdf(payload: WorkflowAnalysisResponse) -> tuple[bytes, str, i
             any_cases = True
             display_title = sc.case_title or sc.heading_path
             cit_line = " · ".join(x for x in (sc.neutral_citation, sc.decision_date, sc.bench) if x)
-            link_html = _link_markup(sc.source_url, "Open Official Judgment Archive / e-SCR", "https://scr.sci.gov.in/")
-            parts = [f"<b><font color='#0F2942'>[{sax.escape(sc.outcome_label or label)}] {sax.escape(display_title)}</font></b>"]
+            link_html = _link_markup(
+                sc.source_url, "Open Official Judgment Archive / e-SCR", "https://scr.sci.gov.in/"
+            )
+            parts = [
+                f"<b><font color='#0F2942'>[{sax.escape(sc.outcome_label or label)}] {sax.escape(display_title)}</font></b>"
+            ]
             if cit_line:
-                parts.append(f"<font size='7.5' color='#475569'>{sax.escape(cit_line)}</font>  ·  {link_html}")
+                parts.append(
+                    f"<font size='7.5' color='#475569'>{sax.escape(cit_line)}</font>  ·  {link_html}"
+                )
             else:
                 parts.append(link_html)
             if sc.issue_summary:
                 parts.append(f"<b>Issue Raised:</b> {sax.escape(sc.issue_summary)}")
-            parts.append(f"<b>How Decided (Key Reasoning / What Won or Lost):</b> {sax.escape(sc.how_decided or sc.excerpt)}")
+            parts.append(
+                f"<b>How Decided (Key Reasoning / What Won or Lost):</b> {sax.escape(sc.how_decided or sc.excerpt)}"
+            )
             if sc.lesson_for_this_case:
-                parts.append(f"<b><font color='#065F46'>{sax.escape(sc.lesson_for_this_case)}</font></b>")
+                parts.append(
+                    f"<b><font color='#065F46'>{sax.escape(sc.lesson_for_this_case)}</font></b>"
+                )
             case_card = Table([[Paragraph("<br/>".join(parts), st_cell)]], colWidths=[content_w])
-            case_card.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), tint), ("LINEBEFORE", (0, 0), (0, -1), 2.5, navy_mid), ("BOX", (0, 0), (-1, -1), 0.45, border_c), ("PADDING", (0, 0), (-1, -1), 6.5)]))
+            case_card.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), tint),
+                        ("LINEBEFORE", (0, 0), (0, -1), 2.5, navy_mid),
+                        ("BOX", (0, 0), (-1, -1), 0.45, border_c),
+                        ("PADDING", (0, 0), (-1, -1), 6.5),
+                    ]
+                )
+            )
             story.append(KeepTogether([case_card, Spacer(1, 5)]))
     if not any_cases:
-        story.append(Paragraph(
-            f"No directly matching judgment was found in the local offline subset yet. Browse official rulings at {_link_markup('https://scr.sci.gov.in/', 'Supreme Court e-SCR')} or {_link_markup('https://registry.opendata.aws/indian-supreme-court-judgments/', 'AWS Open Data SC Archive')}.",
-            st_body,
-        ))
+        story.append(
+            Paragraph(
+                f"No directly matching judgment was found in the local offline subset yet. Browse official rulings at {_link_markup('https://scr.sci.gov.in/', 'Supreme Court e-SCR')} or {_link_markup('https://registry.opendata.aws/indian-supreme-court-judgments/', 'AWS Open Data SC Archive')}.",
+                st_body,
+            )
+        )
 
     # 6. Visual Flowcharts Pages (Dynamic 3–5 charts, 2 per A4 page for crisp legibility!)
     if payload.flowcharts:
         for page_start in range(0, len(payload.flowcharts), 2):
             story.append(PageBreak())
             if page_start == 0:
-                story.append(Paragraph(f"6. Visual Strategy &amp; Procedure Flowcharts ({len(payload.flowcharts)} Diagrams)", st_h))
-                story.append(Paragraph("Hand-drawn style diagrams mapping every major issue, safeguard, evidence check, precedent lesson, and action step.", st_small))
+                story.append(
+                    Paragraph(
+                        f"6. Visual Strategy &amp; Procedure Flowcharts ({len(payload.flowcharts)} Diagrams)",
+                        st_h,
+                    )
+                )
+                story.append(
+                    Paragraph(
+                        "Hand-drawn style diagrams mapping every major issue, safeguard, evidence check, precedent lesson, and action step.",
+                        st_small,
+                    )
+                )
             else:
-                story.append(Paragraph(f"6. Visual Strategy Flowcharts (Continued — {page_start + 1} to {min(page_start + 2, len(payload.flowcharts))})", st_sub))
+                story.append(
+                    Paragraph(
+                        f"6. Visual Strategy Flowcharts (Continued — {page_start + 1} to {min(page_start + 2, len(payload.flowcharts))})",
+                        st_sub,
+                    )
+                )
             for fc in payload.flowcharts[page_start : page_start + 2]:
                 story.append(Spacer(1, 4))
                 story.append(build_sketch_drawing_rl(fc, target_w=content_w, target_h=112 * mm))
@@ -857,44 +1448,77 @@ def build_workflow_pdf(payload: WorkflowAnalysisResponse) -> tuple[bytes, str, i
     story.append(PageBreak())
     story.append(Paragraph("7. Related Reference Reports &amp; Legal Books", st_h))
     if payload.analysis.reference_reports:
-        story.append(Paragraph("Law Commission of India Reports (Secondary Public-Domain Analysis)", st_sub))
+        story.append(
+            Paragraph("Law Commission of India Reports (Secondary Public-Domain Analysis)", st_sub)
+        )
         for rep in payload.analysis.reference_reports:
-            story.append(KeepTogether([
-                Paragraph(
-                    f"<b>{sax.escape(rep.title)}</b>  ·  {_link_markup(rep.source_url, 'Law Commission Site', 'https://lawcommissionofindia.nic.in/')}<br/>"
-                    f"<i>&ldquo;{sax.escape(rep.quoted_text)}&rdquo;</i>",
-                    st_body,
-                ),
-                Spacer(1, 2),
-            ]))
+            story.append(
+                KeepTogether(
+                    [
+                        Paragraph(
+                            f"<b>{sax.escape(rep.title)}</b>  ·  {_link_markup(rep.source_url, 'Law Commission Site', 'https://lawcommissionofindia.nic.in/')}<br/>"
+                            f"<i>&ldquo;{sax.escape(rep.quoted_text)}&rdquo;</i>",
+                            st_body,
+                        ),
+                        Spacer(1, 2),
+                    ]
+                )
+            )
     else:
-        story.append(Paragraph(f"Browse public-domain reform reports directly at {_link_markup('https://lawcommissionofindia.nic.in/', 'Law Commission of India')}.", st_small))
+        story.append(
+            Paragraph(
+                f"Browse public-domain reform reports directly at {_link_markup('https://lawcommissionofindia.nic.in/', 'Law Commission of India')}.",
+                st_small,
+            )
+        )
 
-    story.append(Paragraph("Legal Books &amp; Commentaries (Licence-Gated Secondary Sources)", st_sub))
+    story.append(
+        Paragraph("Legal Books &amp; Commentaries (Licence-Gated Secondary Sources)", st_sub)
+    )
     story.append(Paragraph(sax.escape(payload.analysis.book_library_note), st_small))
     for bk in payload.analysis.licensed_book_chapters:
-        story.append(Paragraph(f"&bull;&nbsp; <b>{sax.escape(bk.book_title)}</b> ({sax.escape(bk.edition_label)}) — Ch. {bk.chapter_number}: {sax.escape(bk.chapter_title)} {sax.escape(bk.page_range or '')} [{sax.escape(bk.licence_type)}]", st_body))
+        story.append(
+            Paragraph(
+                f"&bull;&nbsp; <b>{sax.escape(bk.book_title)}</b> ({sax.escape(bk.edition_label)}) — Ch. {bk.chapter_number}: {sax.escape(bk.chapter_title)} {sax.escape(bk.page_range or '')} [{sax.escape(bk.licence_type)}]",
+                st_body,
+            )
+        )
 
     # 8. Verified Sources & Links Appendix
     story.append(Spacer(1, 8))
     story.append(Paragraph("8. Source Links &amp; Verification Appendix", st_h))
     if payload.analysis.citations:
-        app_rows = [[Paragraph("#", st_hdr_w), Paragraph("Source Title &amp; Clean Extract", st_hdr_w), Paragraph("Link", st_hdr_w)]]
+        app_rows = [
+            [
+                Paragraph("#", st_hdr_w),
+                Paragraph("Source Title &amp; Clean Extract", st_hdr_w),
+                Paragraph("Link", st_hdr_w),
+            ]
+        ]
         for idx, cit in enumerate(payload.analysis.citations, start=1):
             badge = "PRIMARY" if cit.authority_level == "primary" else "SECONDARY"
-            app_rows.append([
-                Paragraph(str(idx), st_cell_b),
-                Paragraph(f"<b>[{badge}] {sax.escape(cit.heading_path)}</b><br/><i>&ldquo;{sax.escape(cit.quoted_text)}&rdquo;</i>", st_cell),
-                Paragraph(_link_markup(cit.source_url, "Open"), st_cell),
-            ])
+            app_rows.append(
+                [
+                    Paragraph(str(idx), st_cell_b),
+                    Paragraph(
+                        f"<b>[{badge}] {sax.escape(cit.heading_path)}</b><br/><i>&ldquo;{sax.escape(cit.quoted_text)}&rdquo;</i>",
+                        st_cell,
+                    ),
+                    Paragraph(_link_markup(cit.source_url, "Open"), st_cell),
+                ]
+            )
         app_tbl = Table(app_rows, colWidths=[9 * mm, 149 * mm, 20 * mm], repeatRows=1)
-        app_tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), navy),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, soft_bg]),
-            ("GRID", (0, 0), (-1, -1), 0.35, border_c),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("PADDING", (0, 0), (-1, -1), 4),
-        ]))
+        app_tbl.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), navy),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, soft_bg]),
+                    ("GRID", (0, 0), (-1, -1), 0.35, border_c),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("PADDING", (0, 0), (-1, -1), 4),
+                ]
+            )
+        )
         story.append(app_tbl)
 
     story.append(Spacer(1, 8))

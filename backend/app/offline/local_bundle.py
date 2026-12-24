@@ -28,7 +28,7 @@ from app.rag.models import Chunk, IndexStatus
 from app.rag.vector_store import DEFAULT_VECTOR_COLLECTION
 from app.workflows.agent1_intake import extract_pdf_text_safely
 
-_SETUP_PS1 = r'''# BharatLaw AI - Windows 11 Local Offline Setup Script
+_SETUP_PS1 = r"""# BharatLaw AI - Windows 11 Local Offline Setup Script
 # Creates local-only storage, SQLite DB, and lets you create your own local user ID (no cloud sync).
 param(
     [string]$InstallDir = "$env:LOCALAPPDATA\BharatLawAI",
@@ -101,9 +101,9 @@ if ($email -and $fullName -and $plainPw.Length -ge 10) {
 Write-Host ""
 Write-Host "Setup complete! Local data folder: $dataDir" -ForegroundColor Green
 Write-Host "Run Start-BharatLaw.bat to launch on http://127.0.0.1:5173" -ForegroundColor Green
-'''
+"""
 
-_START_BAT = r'''@echo off
+_START_BAT = r"""@echo off
 title BharatLaw AI (Local Offline Mode)
 echo Starting BharatLaw AI locally on http://127.0.0.1:5173 ...
 echo All cases, chats, and uploaded PDFs stay strictly on this laptop.
@@ -114,9 +114,9 @@ start "BharatLaw Backend" cmd /k "set APP_MODE=offline && set APP_ENV=developmen
 start "BharatLaw Frontend" cmd /k "npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173"
 timeout /t 4 >nul
 start http://127.0.0.1:5173/assistant
-'''
+"""
 
-_ADD_DOCS_PS1 = r'''# Add your own PDFs / judgments / reports / licensed books into local BharatLaw AI RAG
+_ADD_DOCS_PS1 = r"""# Add your own PDFs / judgments / reports / licensed books into local BharatLaw AI RAG
 param(
     [Parameter(Mandatory=$true)][string]$FilePath,
     [Parameter(Mandatory=$true)][string]$Title,
@@ -126,9 +126,9 @@ param(
 Write-Host "Tip: The easiest way to upload is inside the web app -> System -> Offline App -> Add Document to Local Library." -ForegroundColor Cyan
 Write-Host "Selected file: $FilePath ($DocType) - '$Title'"
 Write-Host "Sign in at http://127.0.0.1:5173/offline to ingest straight into SQLite FTS5 + local vector search."
-'''
+"""
 
-_README_MD = r'''# BharatLaw AI — Windows 11 Local Offline Edition
+_README_MD = r"""# BharatLaw AI — Windows 11 Local Offline Edition
 
 Run BharatLaw AI completely on your own Windows 11 laptop using your local storage and RAM:
 
@@ -147,7 +147,7 @@ Run BharatLaw AI completely on your own Windows 11 laptop using your local stora
   - `16 GB RAM (recommended)`: Smooth local app + Ollama `bharatlaw-legal-v2` + large FTS5 corpus
   - `NVIDIA GPU (optional)`: Faster `7B` local model via Ollama
 - **Optional external API note:** This offline bundle runs **zero external LLM calls** by default so confidential client records never leave your device.
-'''
+"""
 
 
 def build_windows_offline_bundle_zip() -> bytes:
@@ -207,7 +207,9 @@ async def ingest_local_user_document(
     valid_types = {t.value for t in DocumentType}
     doc_type_str = doc_type_raw.strip().lower()
     if doc_type_str not in valid_types:
-        raise AppError(code="invalid_doc_type", message="Unsupported document type.", status_code=422)
+        raise AppError(
+            code="invalid_doc_type", message="Unsupported document type.", status_code=422
+        )
     doc_type_enum = DocumentType(doc_type_str)
 
     if doc_type_enum in (DocumentType.BOOK, DocumentType.COMMENTARY) and not licence_confirmed:
@@ -242,7 +244,9 @@ async def ingest_local_user_document(
         )
 
     sha256 = hashlib.sha256(file_bytes).hexdigest()
-    existing_doc = db.execute(select(Document).where(Document.sha256 == sha256)).scalar_one_or_none()
+    existing_doc = db.execute(
+        select(Document).where(Document.sha256 == sha256)
+    ).scalar_one_or_none()
     if existing_doc is not None:
         return {
             "document_id": str(existing_doc.id),

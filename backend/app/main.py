@@ -113,11 +113,7 @@ def create_app() -> FastAPI:
                 if full_path.startswith("api/") or full_path == "metrics":
                     return Response(status_code=404)
                 candidate = (static_root / full_path).resolve()
-                if (
-                    full_path
-                    and candidate.is_file()
-                    and static_root in candidate.parents
-                ):
+                if full_path and candidate.is_file() and static_root in candidate.parents:
                     return FileResponse(str(candidate))
                 return FileResponse(str(index_html))
 

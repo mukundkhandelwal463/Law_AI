@@ -156,7 +156,8 @@ def _fetch_licensed_book_chapters(
     tokens = [
         t.lower()
         for t in re.findall(r"[A-Za-z]{4,}", query_text)
-        if t.lower() not in {"that", "this", "with", "from", "based", "facts", "case", "model", "under", "exact"}
+        if t.lower()
+        not in {"that", "this", "with", "from", "based", "facts", "case", "model", "under", "exact"}
     ]
     unique_tokens = list(dict.fromkeys(tokens))[:10]
 
@@ -238,13 +239,28 @@ def _fetch_reference_reports(
 ) -> list[WorkflowCitation]:
     """Fetch matching public-domain Law Commission of India reports with clean case-relevant summaries."""
     stopwords = {
-        "that", "this", "with", "from", "based", "facts", "case", "under", "exact", "person",
-        "alleged", "date", "incident", "indian", "notice", "report", "criminal", "legal", "court",
+        "that",
+        "this",
+        "with",
+        "from",
+        "based",
+        "facts",
+        "case",
+        "under",
+        "exact",
+        "person",
+        "alleged",
+        "date",
+        "incident",
+        "indian",
+        "notice",
+        "report",
+        "criminal",
+        "legal",
+        "court",
     }
     tokens = [
-        t.lower()
-        for t in re.findall(r"[A-Za-z]{4,}", query_text)
-        if t.lower() not in stopwords
+        t.lower() for t in re.findall(r"[A-Za-z]{4,}", query_text) if t.lower() not in stopwords
     ]
     unique_tokens = list(dict.fromkeys(tokens))[:14]
     stmt = (
@@ -261,7 +277,15 @@ def _fetch_reference_reports(
         rows = db.execute(stmt).all()
     except Exception:
         return []
-    cover_noise = ("tel:", "fax:", "e-mail", "shastri bhawan", "new delhi-110", "ii iii iv", "table of contents")
+    cover_noise = (
+        "tel:",
+        "fax:",
+        "e-mail",
+        "shastri bhawan",
+        "new delhi-110",
+        "ii iii iv",
+        "table of contents",
+    )
     scored: list[tuple[int, WorkflowCitation]] = []
     seen_docs: set[str] = set()
     for ch, doc in rows:
@@ -279,7 +303,9 @@ def _fetch_reference_reports(
         if re.search(r"accessible \(pdf|click here", clean_rep_title, re.IGNORECASE):
             m_rep = re.search(r"(Report\s+No\.?\s*\d+[^.\n]{0,75})", ch.text, re.IGNORECASE)
             if m_rep:
-                clean_rep_title = f"Law Commission of India — {_WS_RE.sub(' ', m_rep.group(1)).strip()}"
+                clean_rep_title = (
+                    f"Law Commission of India — {_WS_RE.sub(' ', m_rep.group(1)).strip()}"
+                )
             else:
                 clean_rep_title = "Law Commission of India Reference Report"
         summary_text = _clean_complete_sentences(ch.text, max_chars=340)
@@ -334,7 +360,10 @@ def _build_rich_judgment_brief(
         doc_chunks = (
             db.execute(
                 select(Chunk)
-                .where(Chunk.document_id == hit.document_id, Chunk.index_status == IndexStatus.INDEXED.value)
+                .where(
+                    Chunk.document_id == hit.document_id,
+                    Chunk.index_status == IndexStatus.INDEXED.value,
+                )
                 .order_by(Chunk.ordinal.asc())
                 .limit(6)
             )
@@ -344,7 +373,9 @@ def _build_rich_judgment_brief(
     except Exception:
         doc_chunks = []
 
-    full_text = _merge_overlapping_chunks(list(doc_chunks)) if doc_chunks else _clean_text_noise(hit.text)
+    full_text = (
+        _merge_overlapping_chunks(list(doc_chunks)) if doc_chunks else _clean_text_noise(hit.text)
+    )
 
     # Extract real citation, case title, decision date, and bench
     m_cit = re.search(
@@ -390,7 +421,11 @@ def _build_rich_judgment_brief(
         joined_held = " ".join(s.strip().rstrip(".") + "." for s in held_matches[:3])
         how_decided = _clean_complete_sentences(joined_held, max_chars=650)
     else:
-        m_head = re.search(r"Headnotes[†*]?\s+(.*?)(?=\s+List of Acts|\s+List of Keywords|\Z)", full_text, re.IGNORECASE)
+        m_head = re.search(
+            r"Headnotes[†*]?\s+(.*?)(?=\s+List of Acts|\s+List of Keywords|\Z)",
+            full_text,
+            re.IGNORECASE,
+        )
         if m_head:
             how_decided = _clean_complete_sentences(m_head.group(1), max_chars=620)
 
@@ -439,8 +474,10 @@ def _build_rich_judgment_brief(
     return SimilarCaseBrief(
         chunk_id=str(hit.chunk_id),
         title=case_title or hit.title,
-        heading_path=f"{case_title} ({neutral_cit})" if (case_title and neutral_cit) else hit.heading_path,
-        bucket=bucket,  # type: ignore[arg-type]
+        heading_path=f"{case_title} ({neutral_cit})"
+        if (case_title and neutral_cit)
+        else hit.heading_path,
+        bucket=bucket,
         excerpt=excerpt,
         authority_level="primary" if hit.authority_level == "primary" else "secondary",
         source_url=_human_source_url(hit),
@@ -453,9 +490,20 @@ def _build_rich_judgment_brief(
         how_decided=how_decided or excerpt,
         lesson_for_this_case=lesson,
     )
+
+
 def _bucket_judgment(hit: RetrievalHit) -> str:
     low = hit.text.lower()
-    fav_cues = ("allowed", "set aside", "quashed", "acquitted", "bail granted", "illegal", "invalid", "violative")
+    fav_cues = (
+        "allowed",
+        "set aside",
+        "quashed",
+        "acquitted",
+        "bail granted",
+        "illegal",
+        "invalid",
+        "violative",
+    )
     adv_cues = ("dismissed", "convicted", "upheld", "rejected", "bail rejected", "sustainable")
     has_fav = any(c in low for c in fav_cues)
     has_adv = any(c in low for c in adv_cues)
@@ -509,7 +557,8 @@ async def _gather_multi_issue_hits(
 
     # Round-robin pick rank-0 from every issue first, skipping obvious irrelevant motor-vehicle noise on non-vehicle facts
     wants_vehicle = any(
-        w in " ".join(intake.sub_queries).lower() for w in ("vehicle", "driving", "accident", "motor")
+        w in " ".join(intake.sub_queries).lower()
+        for w in ("vehicle", "driving", "accident", "motor")
     )
     for rank_idx in range(3):
         for hit_list in per_query_lists:
@@ -547,8 +596,12 @@ async def _gather_multi_issue_hits(
                 seen[cid] = hit
                 ordered.append(hit)
 
-    prim_stat = [h for h in ordered if h.authority_level == "primary" and h.source_type != "judgment"]
-    prim_jud = [h for h in ordered if h.authority_level == "primary" and h.source_type == "judgment"]
+    prim_stat = [
+        h for h in ordered if h.authority_level == "primary" and h.source_type != "judgment"
+    ]
+    prim_jud = [
+        h for h in ordered if h.authority_level == "primary" and h.source_type == "judgment"
+    ]
     sec = [h for h in ordered if h.authority_level != "primary"]
     combined = (prim_stat[:8] + prim_jud[:4] + sec[:2])[:14]
     return combined, warnings
@@ -564,11 +617,20 @@ def _build_strategy_roadmap(
     regime_short = (
         "BNS/BNSS/BSA 2023"
         if intake.criminal_regime == "BNS_BNSS_BSA_2023"
-        else ("IPC/CrPC/IEA 1872" if intake.criminal_regime == "IPC_CRPC_IEA_1872" else "Applicable Indian Statutes")
+        else (
+            "IPC/CrPC/IEA 1872"
+            if intake.criminal_regime == "IPC_CRPC_IEA_1872"
+            else "Applicable Indian Statutes"
+        )
     )
     has_arrest = any("arrest" in iss.lower() for iss in intake.detected_issues)
-    has_ev = any("disclosure" in iss.lower() or "cctv" in iss.lower() or "evidence" in iss.lower() for iss in intake.detected_issues)
-    has_hurt = any("grievous" in iss.lower() or "murder" in iss.lower() for iss in intake.detected_issues)
+    has_ev = any(
+        "disclosure" in iss.lower() or "cctv" in iss.lower() or "evidence" in iss.lower()
+        for iss in intake.detected_issues
+    )
+    has_hurt = any(
+        "grievous" in iss.lower() or "murder" in iss.lower() for iss in intake.detected_issues
+    )
 
     items = [
         StrategyRoadmapItem(
@@ -591,7 +653,9 @@ def _build_strategy_roadmap(
             action_steps=[
                 "Compare alleged facts element-by-element (actus reus + mens rea / intention).",
                 *(
-                    ["Examine medical/MLC fracture findings carefully to test grievous hurt vs attempt-to-murder threshold."]
+                    [
+                        "Examine medical/MLC fracture findings carefully to test grievous hurt vs attempt-to-murder threshold."
+                    ]
                     if has_hurt
                     else ["Confirm documentary proof for each core statutory element."]
                 ),
@@ -626,7 +690,9 @@ def _build_strategy_roadmap(
                     "Scrutinize independent panch witnesses, seizure memo timing, and FSL linkage report.",
                 ]
                 if has_ev
-                else ["Audit authenticity, stamping, signatures, and chain of custody of every exhibit."]
+                else [
+                    "Audit authenticity, stamping, signatures, and chain of custody of every exhibit."
+                ]
             ),
             caution="Only lawful evidentiary objections — never alter, hide, or suppress genuine evidence.",
         ),
@@ -716,12 +782,12 @@ def _format_verified_section_digest(
     chosen = [h for _, h in scored[:3]]
     if not chosen:
         return f"No direct passage matching {fallback_label} was retrieved in this run; inspect full citations appendix."
-    return " | ".join(
-        f"[{h.heading_path}] \"{_clean_excerpt(h.text, 210)}\"" for h in chosen
-    )
+    return " | ".join(f'[{h.heading_path}] "{_clean_excerpt(h.text, 210)}"' for h in chosen)
 
 
-def _build_sources_prompt(intake: Agent1IntakeResult, combined_text: str, hits: list[RetrievalHit]) -> str:
+def _build_sources_prompt(
+    intake: Agent1IntakeResult, combined_text: str, hits: list[RetrievalHit]
+) -> str:
     blocks = []
     for h in hits:
         excerpt = _clean_excerpt(h.text, 620)
@@ -839,8 +905,9 @@ async def run_agent2_solver(
     rejected_count = 0
     unverified_quotes = 0
 
-    if parsed_llm and isinstance(parsed_llm.get("citations"), list):
-        for entry in parsed_llm["citations"]:  # type: ignore[index]
+    citations_raw = parsed_llm.get("citations") if parsed_llm else None
+    if isinstance(citations_raw, list):
+        for entry in citations_raw:
             if not isinstance(entry, dict):
                 rejected_count += 1
                 continue
@@ -853,7 +920,11 @@ async def run_agent2_solver(
             seen_cids.add(cid)
             hit = hit_by_id[cid]
             raw_q = str(entry.get("quoted_text") or "").strip()
-            q_ok = bool(raw_q and len(_norm_ws(raw_q)) >= 8 and _norm_ws(raw_q) in _norm_ws(f"{hit.heading_path}\n{hit.text}"))
+            q_ok = bool(
+                raw_q
+                and len(_norm_ws(raw_q)) >= 8
+                and _norm_ws(raw_q) in _norm_ws(f"{hit.heading_path}\n{hit.text}")
+            )
             if not q_ok:
                 unverified_quotes += 1
                 rendered_q = _clean_excerpt(hit.text, 240)
@@ -942,17 +1013,55 @@ async def run_agent2_solver(
 
     substantive_fb = _format_verified_section_digest(
         live_hits,
-        ("house-breaking", "house-trespass", "grievous hurt", "theft", "robbery", "murder", "nyaya sanhita", "331", "117", "118", "109", "cheating", "contract", "138"),
+        (
+            "house-breaking",
+            "house-trespass",
+            "grievous hurt",
+            "theft",
+            "robbery",
+            "murder",
+            "nyaya sanhita",
+            "331",
+            "117",
+            "118",
+            "109",
+            "cheating",
+            "contract",
+            "138",
+        ),
         "substantive offences / statutory duties",
     )
     procedural_fb = _format_verified_section_digest(
         live_hits,
-        ("reasonable suspicion", "credible information", "arrest", "warrant", "article 22", "art.22", "grounds of arrest", "communication", "section 35", "vihaan", "purkayastha"),
+        (
+            "reasonable suspicion",
+            "credible information",
+            "arrest",
+            "warrant",
+            "article 22",
+            "art.22",
+            "grounds of arrest",
+            "communication",
+            "section 35",
+            "vihaan",
+            "purkayastha",
+        ),
         "arrest / procedural safeguards",
     )
     evidence_fb = _format_verified_section_digest(
         live_hits,
-        ("sakshya", "confession", "discovery", "electronic", "digital signature", "certificate", "admissible", "admissibility", "section 23", "section 63"),
+        (
+            "sakshya",
+            "confession",
+            "discovery",
+            "electronic",
+            "digital signature",
+            "certificate",
+            "admissible",
+            "admissibility",
+            "section 23",
+            "section 63",
+        ),
         "evidence admissibility / discovery",
     )
     defenses_fb = (
@@ -976,11 +1085,25 @@ async def run_agent2_solver(
             "Model flagged abstention, so only direct verbatim statutory/precedent extracts verified from the DB are displayed."
         )
 
-    executive_summary = _scrub(parsed_llm.get("executive_summary") if (parsed_llm and not llm_abstained) else "", exec_fb)
-    substantive_laws = _scrub(parsed_llm.get("substantive_laws") if (parsed_llm and not llm_abstained) else "", substantive_fb)
-    procedural_analysis = _scrub(parsed_llm.get("procedural_analysis") if (parsed_llm and not llm_abstained) else "", procedural_fb)
-    evidence_analysis = _scrub(parsed_llm.get("evidence_analysis") if (parsed_llm and not llm_abstained) else "", evidence_fb)
-    defenses_and_remedies = _scrub(parsed_llm.get("defenses_and_remedies") if (parsed_llm and not llm_abstained) else "", defenses_fb)
+    executive_summary = _scrub(
+        parsed_llm.get("executive_summary") if (parsed_llm and not llm_abstained) else "", exec_fb
+    )
+    substantive_laws = _scrub(
+        parsed_llm.get("substantive_laws") if (parsed_llm and not llm_abstained) else "",
+        substantive_fb,
+    )
+    procedural_analysis = _scrub(
+        parsed_llm.get("procedural_analysis") if (parsed_llm and not llm_abstained) else "",
+        procedural_fb,
+    )
+    evidence_analysis = _scrub(
+        parsed_llm.get("evidence_analysis") if (parsed_llm and not llm_abstained) else "",
+        evidence_fb,
+    )
+    defenses_and_remedies = _scrub(
+        parsed_llm.get("defenses_and_remedies") if (parsed_llm and not llm_abstained) else "",
+        defenses_fb,
+    )
     limitations = _scrub(
         parsed_llm.get("limitations") if (parsed_llm and not llm_abstained) else "",
         "Research aid only — verify exact section numbering, state amendments, and complete court PDFs before filing.",
@@ -1032,7 +1155,11 @@ async def run_agent2_solver(
     ver_status = (
         "verified"
         if (rejected_count == 0 and unverified_quotes == 0 and llm_used_ok and not llm_abstained)
-        else ("rag_grounded_verified" if not llm_used_ok or llm_abstained else "partial_unverified_stripped")
+        else (
+            "rag_grounded_verified"
+            if not llm_used_ok or llm_abstained
+            else "partial_unverified_stripped"
+        )
     )
     if rejected_count or unverified_quotes:
         warnings.append(

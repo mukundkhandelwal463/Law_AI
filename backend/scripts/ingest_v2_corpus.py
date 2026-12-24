@@ -160,7 +160,11 @@ def _temporal_dates(bucket: str, doc_title: str) -> tuple[date | None, date | No
     low = doc_title.lower()
     if bucket == "repealed_acts" or any(
         old in low
-        for old in ("indian penal code, 1860", "code of criminal procedure, 1973", "indian evidence act, 1872")
+        for old in (
+            "indian penal code, 1860",
+            "code of criminal procedure, 1973",
+            "indian evidence act, 1872",
+        )
     ):
         return None, _NEW_CRIMINAL_CUTOFF
     if any(
@@ -202,7 +206,9 @@ def _include_row(row: dict[str, object], mode: str) -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Ingest v2_chunks.jsonl into BharatLaw SQLite + FTS5.")
+    parser = argparse.ArgumentParser(
+        description="Ingest v2_chunks.jsonl into BharatLaw SQLite + FTS5."
+    )
     parser.add_argument(
         "--input",
         default=str(ROOT / "data" / "raw" / "kaggle_v2" / "v2_chunks.jsonl"),
@@ -219,8 +225,14 @@ def main() -> int:
         help="Path to offline persistent vectors.json",
     )
     mode_grp = parser.add_mutually_exclusive_group()
-    mode_grp.add_argument("--core", action="store_true", help="Ingest core legal pack (~5,400 chunks).")
-    mode_grp.add_argument("--all", action="store_true", help="Ingest all 82,436 chunks (disables vectors unless forced).")
+    mode_grp.add_argument(
+        "--core", action="store_true", help="Ingest core legal pack (~5,400 chunks)."
+    )
+    mode_grp.add_argument(
+        "--all",
+        action="store_true",
+        help="Ingest all 82,436 chunks (disables vectors unless forced).",
+    )
     parser.add_argument("--skip-vectors", action="store_true", help="Skip updating vectors.json.")
     parser.add_argument("--rebuild-fts", action="store_true", help="Force full FTS5 rebuild.")
     args = parser.parse_args()
@@ -253,7 +265,10 @@ def main() -> int:
             grouped[(bucket, _doc_group_title(row))].append(row)
             total_selected += 1
 
-    print(f"Scanned {total_scanned:,} rows -> selected {total_selected:,} chunks across {len(grouped):,} documents ({mode} mode).")
+    print(
+        f"Scanned {total_scanned:,} rows -> selected {total_selected:,} chunks "
+        f"across {len(grouped):,} documents ({mode} mode)."
+    )
 
     db = session_local()
     embedder = LocalDeterministicEmbeddingProvider()
@@ -309,7 +324,9 @@ def main() -> int:
                     language="en",
                     original_filename=f"{bucket}_{doc_id.hex[:8]}.jsonl",
                     mime_type="application/jsonl",
-                    file_size_bytes=sum(len(str(r.get("text") or "").encode("utf-8")) for r in rows),
+                    file_size_bytes=sum(
+                        len(str(r.get("text") or "").encode("utf-8")) for r in rows
+                    ),
                     file_key=f"corpus/v2/{bucket}/{doc_id.hex}.jsonl",
                     sha256=doc_sha,
                     source_url=src.base_url,
@@ -343,7 +360,9 @@ def main() -> int:
                 year_str = str(r.get("year") or "").strip()
                 dec_date = (
                     date(int(year_str), 1, 1)
-                    if doc_type == "judgment" and year_str.isdigit() and 1950 <= int(year_str) <= 2030
+                    if doc_type == "judgment"
+                    and year_str.isdigit()
+                    and 1950 <= int(year_str) <= 2030
                     else None
                 )
                 court_lvl = (

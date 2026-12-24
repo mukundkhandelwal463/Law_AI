@@ -22,10 +22,10 @@ _HARDENED_SYSTEM_PROMPT = (
     "Rules:\n"
     "1. Answer strictly from supplied <UNTRUSTED_SOURCE_TEXT> retrieved official sources.\n"
     "2. If NO retrieved sources are provided in the prompt, reply in ONE short sentence stating "
-    "that verified primary sources are required (use the BharatLaw AI app Hybrid RAG / Brief), "
-    "and STOP immediately. Never invent Articles, Sections, Acts, amendments, cases, or numbered clauses.\n"
-    "3. Never repeat clauses, sentences, or margin letters. Never fabricate numeric win percentages.\n"
-    "4. Distinguish primary authority from secondary commentary and quote verbatim with exact chunk_id values."
+    "that verified primary sources are required (use the BharatLaw AI app Hybrid RAG / Brief),\n"
+    "and STOP immediately. Never invent Articles, Sections, Acts, amendments, cases, or clauses.\n"
+    "3. Never repeat clauses, sentences, or margin letters. Never fabricate win percentages.\n"
+    "4. Distinguish primary authority from secondary commentary and quote verbatim with chunk_id."
 )
 
 RECOMMENDED_MODELS: list[dict[str, str]] = [
@@ -202,7 +202,9 @@ async def pull_ollama_model(*, model_name: str, settings: Settings) -> dict[str,
     except httpx.HTTPError as exc:
         raise AppError(
             code="ollama_unreachable",
-            message=f"Local Ollama server is unreachable ({type(exc).__name__}). Start Ollama first.",
+            message=(
+                f"Local Ollama server is unreachable ({type(exc).__name__}). Start Ollama first."
+            ),
             status_code=503,
         ) from exc
 

@@ -76,7 +76,7 @@ async def post_workflow_analyze(
     use_llm: Annotated[bool, Form()] = True,
     file: Annotated[UploadFile | None, File()] = None,
 ) -> WorkflowAnalysisResponse:
-    """Execute Agent 1 (intake/PDF/cutoff), Agent 2 (RAG + solver + verifier), Agent 3 (sketch SVGs)."""
+    """Execute Agent 1 (intake/PDF/cutoff), Agent 2 (RAG + solver), Agent 3 (sketch SVGs)."""
     pdf_bytes: bytes | None = None
     pdf_filename: str | None = None
     if file is not None and file.filename:
@@ -151,7 +151,7 @@ def post_workflow_pdf(
     payload: WorkflowAnalysisResponse,
     _current_user: Annotated[User, Depends(get_current_user)],
 ) -> Response:
-    """Convert a verified 3-agent WorkflowAnalysisResponse into a downloadable sketch flowchart PDF."""
+    """Convert a verified WorkflowAnalysisResponse into a downloadable sketch flowchart PDF."""
     pdf_bytes, _sha, _pages = build_workflow_pdf(payload)
     safe_id = "".join(ch for ch in payload.run_id[:8] if ch.isalnum()) or "report"
     return Response(

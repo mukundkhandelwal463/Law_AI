@@ -168,9 +168,7 @@ class SqlKeywordSearch(KeywordSearch):
         import uuid
 
         exists = self.db.execute(
-            text(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunks_fts' LIMIT 1"
-            )
+            text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunks_fts' LIMIT 1")
         ).first()
         if exists is None:
             return None
@@ -208,9 +206,7 @@ class SqlKeywordSearch(KeywordSearch):
                 params["state"] = str(filters["state"])
             as_of = filters.get("as_of_date")
             if isinstance(as_of, date):
-                where_clauses.append(
-                    "(c.effective_from IS NULL OR c.effective_from <= :as_of)"
-                )
+                where_clauses.append("(c.effective_from IS NULL OR c.effective_from <= :as_of)")
                 where_clauses.append("(c.effective_to IS NULL OR c.effective_to > :as_of)")
                 params["as_of"] = as_of.isoformat()
 
@@ -247,10 +243,7 @@ class SqlKeywordSearch(KeywordSearch):
         ).all()
         row_map = {str(chunk.id): (chunk, doc) for chunk, doc in db_rows}
         ordered = sorted(
-            (
-                (score_by_id.get(cid, 0.0), row_map[cid][0], row_map[cid][1])
-                for cid in row_map
-            ),
+            ((score_by_id.get(cid, 0.0), row_map[cid][0], row_map[cid][1]) for cid in row_map),
             key=lambda item: item[0],
             reverse=True,
         )

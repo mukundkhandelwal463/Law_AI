@@ -41,15 +41,11 @@ _MONTHS: dict[str, int] = {
 
 _ISO_RE = re.compile(r"\b((?:19|20)\d{2})-(\d{1,2})-(\d{1,2})\b")
 _MDY_RE = re.compile(
-    r"\b("
-    + "|".join(_MONTHS.keys())
-    + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+((?:19|20)\d{2})\b",
+    r"\b(" + "|".join(_MONTHS.keys()) + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+((?:19|20)\d{2})\b",
     re.IGNORECASE,
 )
 _DMY_WORD_RE = re.compile(
-    r"\b(\d{1,2})(?:st|nd|rd|th)?\s+("
-    + "|".join(_MONTHS.keys())
-    + r")\.?,?\s+((?:19|20)\d{2})\b",
+    r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(" + "|".join(_MONTHS.keys()) + r")\.?,?\s+((?:19|20)\d{2})\b",
     re.IGNORECASE,
 )
 _DMY_NUM_RE = re.compile(r"\b(\d{1,2})[/-](\d{1,2})[/-]((?:19|20)\d{2})\b")
@@ -115,9 +111,7 @@ def extract_pdf_text_safely(
     return "\n\n".join(chunks), pages_total, warnings
 
 
-def _extract_incident_date(
-    text: str, explicit_date: date | None
-) -> tuple[date | None, str | None]:
+def _extract_incident_date(text: str, explicit_date: date | None) -> tuple[date | None, str | None]:
     if explicit_date is not None:
         return explicit_date, "user_supplied_field"
 
@@ -220,14 +214,18 @@ def _detect_domains(low: str) -> list[LegalDomain]:
         )
     ):
         domains.append("civil_corporate")
-    if any(k in low for k in ("income tax", "gst", "tax", "sebi", "ibc", "pmla", "fema", "customs")):
+    if any(
+        k in low for k in ("income tax", "gst", "tax", "sebi", "ibc", "pmla", "fema", "customs")
+    ):
         domains.append("tax_financial")
     if not domains:
         domains.append("criminal_procedure")
     return domains
 
 
-def _build_issues_and_queries(low: str, regime: CriminalRegime) -> tuple[list[str], list[str], list[str]]:
+def _build_issues_and_queries(
+    low: str, regime: CriminalRegime
+) -> tuple[list[str], list[str], list[str]]:
     issues: list[str] = []
     queries: list[str] = []
     missing: list[str] = []
@@ -235,8 +233,23 @@ def _build_issues_and_queries(low: str, regime: CriminalRegime) -> tuple[list[st
     post_2024 = regime != "IPC_CRPC_IEA_1872"
 
     # Substantive property / housebreaking / trespass
-    if any(k in low for k in ("house", "lock", "night", "trespass", "break", "jewelry", "jewellery", "steal", "theft")):
-        issues.append("Night-time house-breaking / lurking house-trespass & attempted theft / robbery")
+    if any(
+        k in low
+        for k in (
+            "house",
+            "lock",
+            "night",
+            "trespass",
+            "break",
+            "jewelry",
+            "jewellery",
+            "steal",
+            "theft",
+        )
+    ):
+        issues.append(
+            "Night-time house-breaking / lurking house-trespass & attempted theft / robbery"
+        )
         queries.append(
             "lurking house-trespass house-breaking by night steal property Bharatiya Nyaya Sanhita"
             if post_2024
@@ -247,7 +260,9 @@ def _build_issues_and_queries(low: str, regime: CriminalRegime) -> tuple[list[st
             if post_2024
             else "robbery attempt theft causing hurt Indian Penal Code"
         )
-        missing.append("Site plan, broken-lock panchnama, and owner's statement on jewelry missing/intact.")
+        missing.append(
+            "Site plan, broken-lock panchnama, and owner's statement on jewelry missing/intact."
+        )
 
     # Hurt / grievous hurt / dangerous weapon / attempt to murder (word boundaries prevent "headers" -> "head")
     if re.search(
@@ -272,7 +287,9 @@ def _build_issues_and_queries(low: str, regime: CriminalRegime) -> tuple[list[st
 
     # Warrantless arrest & constitutional safeguards
     if any(k in low for k in ("arrest", "warrant", "police", "cctv", "custody", "detain")):
-        issues.append("Validity of warrantless arrest & constitutional safeguards (Article 22(1)/(2))")
+        issues.append(
+            "Validity of warrantless arrest & constitutional safeguards (Article 22(1)/(2))"
+        )
         queries.append(
             "when police may arrest without warrant cognizable offence reasonable suspicion BNSS"
             if post_2024
@@ -299,7 +316,10 @@ def _build_issues_and_queries(low: str, regime: CriminalRegime) -> tuple[list[st
         )
 
     # Custodial disclosure & recovery of weapon
-    if any(k in low for k in ("disclosure", "recover", "custody", "statement", "confess", "discovery", "weapon")):
+    if any(
+        k in low
+        for k in ("disclosure", "recover", "custody", "statement", "confess", "discovery", "weapon")
+    ):
         issues.append("Admissibility of custodial disclosure statement & physical weapon recovery")
         queries.append(
             "information received from person accused custody police discovery fact Bharatiya Sakshya Adhiniyam"
@@ -312,8 +332,13 @@ def _build_issues_and_queries(low: str, regime: CriminalRegime) -> tuple[list[st
         )
 
     # Defenses / exceptions / mitigation
-    if any(k in low for k in ("defense", "defence", "panic", "escape", "trial", "exception", "intent", "bail")):
-        issues.append("Plausible trial defenses, mens rea / intent challenge & procedural suppression")
+    if any(
+        k in low
+        for k in ("defense", "defence", "panic", "escape", "trial", "exception", "intent", "bail")
+    ):
+        issues.append(
+            "Plausible trial defenses, mens rea / intent challenge & procedural suppression"
+        )
         queries.append(
             "general exceptions private defence accident sudden provocation intention Bharatiya Nyaya Sanhita"
             if post_2024
@@ -324,7 +349,9 @@ def _build_issues_and_queries(low: str, regime: CriminalRegime) -> tuple[list[st
     if any(k in low for k in ("cheque", "bounced", "dishonour", "dishonor", "138")):
         issues.append("Dishonour of cheque statutory notice & complaint timeline (NI Act §138)")
         queries.append("Negotiable Instruments Act section 138 cheque dishonoured notice")
-        missing.append("Original cheque, bank return memo date, statutory demand notice & postal proof.")
+        missing.append(
+            "Original cheque, bank return memo date, statutory demand notice & postal proof."
+        )
 
     if "contract" in low or "breach" in low or "agreement" in low:
         issues.append("Contractual breach, damages & specific relief remedies")
@@ -380,14 +407,19 @@ def run_agent1_intake(
     domains = _detect_domains(low)
     incident_date, date_source = _extract_incident_date(combined_text, explicit_as_of_date)
 
-    if "criminal_procedure" in domains or any(k in low for k in ("arrest", "offence", "offense", "fir", "police", "murder", "theft", "hurt")):
+    if "criminal_procedure" in domains or any(
+        k in low
+        for k in ("arrest", "offence", "offense", "fir", "police", "murder", "theft", "hurt")
+    ):
         if incident_date is None:
             regime: CriminalRegime = "UNSPECIFIED_DATE"
             regime_expl = (
                 "No incident date detected. Under Indian law, offences committed on or after "
                 "1 July 2024 are governed by BNS/BNSS/BSA 2023; prior offences by IPC/CrPC/IEA."
             )
-            warnings.append("Supply exact incident date to lock IPC/CrPC/IEA vs BNS/BNSS/BSA regime.")
+            warnings.append(
+                "Supply exact incident date to lock IPC/CrPC/IEA vs BNS/BNSS/BSA regime."
+            )
         elif incident_date >= NEW_CRIMINAL_LAWS_EFFECTIVE_DATE:
             regime = "BNS_BNSS_BSA_2023"
             regime_expl = (

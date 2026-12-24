@@ -16,6 +16,8 @@ ignore = ["B008"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S101", "S105", "S106", "S107"]
 "migrations/**/*.py" = ["E501"]
+"app/offline/local_bundle.py" = ["E501"]
+"app/workflows/*.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"

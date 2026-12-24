@@ -218,7 +218,9 @@ def test_book_licence_gating_blocks_unlicensed_books(test_db_session: Session) -
     )
     test_db_session.commit()
 
-    refs, _note = _fetch_licensed_book_chapters(test_db_session, query_text="warrantless arrest safeguards")
+    refs, _note = _fetch_licensed_book_chapters(
+        test_db_session, query_text="warrantless arrest safeguards"
+    )
     assert len(refs) == 1
     assert refs[0].book_title == "Fictional Open Access Law Unit"
     assert refs[0].authority_level == "secondary"
@@ -296,7 +298,9 @@ def test_agent3_escapes_svg_labels() -> None:
     assert 3 <= len(fcs) <= 5
     assert "<script>" not in fcs[0].svg
     pdf_bytes, sha, pages = build_workflow_pdf(
-        __import__("app.workflows.models", fromlist=["WorkflowAnalysisResponse"]).WorkflowAnalysisResponse(
+        __import__(
+            "app.workflows.models", fromlist=["WorkflowAnalysisResponse"]
+        ).WorkflowAnalysisResponse(
             run_id="abcd1234",
             intake=intake,
             analysis=analysis,
