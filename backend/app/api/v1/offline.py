@@ -3,12 +3,14 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_current_user, require_roles
 from app.auth.models import User, UserRole
 from app.core.adapters import EmbeddingProvider, ObjectStorage, VectorStore
 from app.core.config import Settings, get_settings
+from app.core.errors import AppError
 from app.db.session import get_db
 from app.ingestion.service import get_object_storage
 from app.offline.importer import import_signed_package_offline
@@ -16,6 +18,12 @@ from app.offline.local_bundle import (
     build_windows_offline_bundle_zip,
     export_local_sft_jsonl,
     ingest_local_user_document,
+)
+from app.offline.model_manager import (
+    get_local_models_state,
+    import_gguf_into_ollama,
+    pull_ollama_model,
+    save_active_model_override,
 )
 from app.offline.status import get_offline_status_snapshot
 from app.rag.embeddings import get_embedding_provider
@@ -177,3 +185,85 @@ def get_local_sft_export(
             "Cache-Control": "no-store",
         },
     )
+
+
+class SelectModelRequest(BaseModel):
+    """Switch active local Ollama model tag live."""
+
+    model_name: str = Field(min_length=2, max_length=64)
+
+
+class ImportGgufRequest(BaseModel):
+    """Import an existing local .gguf file into Ollama with hardened stop parameters."""
+
+    gguf_path: str = Field(min_length=5, max_length=500)
+    model_alias: str = Field(default="bharatlaw-legal-v2", min_length=2, max_length=64)
+
+
+def _require_offline_or_admin(user: User, settings: Settings) -> None:
+    if settings.APP_MODE == "offline":
+        return
+    if user.role not in (UserRole.ADMIN.value, UserRole.SUPER_ADMIN.value):
+        raise AppError(
+            code="forbidden_model_management",
+            message="Only administrators can manage models in online mode.",
+            status_code=403,
+        )
+
+
+@offline_router.get(
+    "/models",
+    summary="List local Ollama status, installed models, active model, and recommended sizes",
+)
+def get_offline_models(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, object]:
+    """Return live local Ollama model inventory and active model selection."""
+    return get_local_models_state(settings)
+
+
+@offline_router.post(
+    "/models/select",
+    summary="Select which installed local Ollama model powers New chat and Case Briefs",
+)
+def post_select_offline_model(
+    payload: SelectModelRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, object]:
+    """Persist active model override inside OFFLINE_DATA_DIR/active_model.json."""
+    _require_offline_or_admin(current_user, settings)
+    active = save_active_model_override(settings, payload.model_name)
+    return {"active_model": active, "message": f"Active local model switched to '{active}'."}
+
+
+@offline_router.post(
+    "/models/import-gguf",
+    summary="Import a downloaded .gguf model into Ollama from inside the app",
+)
+def post_import_gguf_model(
+    payload: ImportGgufRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, object]:
+    """Write hardened Modelfile (anti-loop + stop tokens) and register GGUF in Ollama."""
+    _require_offline_or_admin(current_user, settings)
+    return import_gguf_into_ollama(
+        gguf_path_raw=payload.gguf_path,
+        model_alias=payload.model_alias,
+        settings=settings,
+    )
+
+
+@offline_router.post(
+    "/models/pull",
+    summary="Download a model tag via local Ollama loopback API",
+)
+async def post_pull_ollama_model(
+    payload: SelectModelRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, object]:
+    """Download an open-weight model from Ollama library into local device storage."""
+    _require_offline_or_admin(current_user, settings)
+    return await pull_ollama_model(model_name=payload.model_name, settings=settings)

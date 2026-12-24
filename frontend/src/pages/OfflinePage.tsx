@@ -17,12 +17,16 @@ import {
 import { Link } from "react-router-dom";
 import {
   ApiClientError,
+  fetchOfflineModels,
   fetchOfflineStatus,
   getOfflineBundleDownloadUrl,
   getOfflineSftExportUrl,
+  importGgufOfflineModel,
   importOfflineSignedPackage,
   LocalCorpusUploadResult,
   OfflineImportResponse,
+  pullOfflineModel,
+  selectOfflineModel,
   uploadLocalCorpusDocument,
 } from "../lib/api";
 import { useAuth } from "../lib/useAuth";
@@ -49,11 +53,83 @@ export function OfflinePage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
 
+  // In-app Local AI Model Manager state
+  const [ggufPath, setGgufPath] = useState("");
+  const [modelAlias, setModelAlias] = useState("bharatlaw-legal-v2");
+  const [pullTag, setPullTag] = useState("qwen2.5:1.5b");
+  const [modelBusy, setModelBusy] = useState(false);
+  const [modelMsg, setModelMsg] = useState<string | null>(null);
+  const [modelErr, setModelErr] = useState<string | null>(null);
+
   const statusQuery = useQuery({
     queryKey: ["offlineStatus"],
     queryFn: fetchOfflineStatus,
     retry: false,
   });
+
+  const modelsQuery = useQuery({
+    queryKey: ["offlineModels"],
+    queryFn: fetchOfflineModels,
+    retry: false,
+  });
+
+  async function handleSelectModel(name: string) {
+    setModelErr(null);
+    setModelMsg(null);
+    setModelBusy(true);
+    try {
+      const res = await selectOfflineModel(name);
+      setModelMsg(res.message);
+      await queryClient.invalidateQueries({ queryKey: ["offlineModels"] });
+    } catch (err) {
+      setModelErr(err instanceof ApiClientError ? err.message : "Could not switch model.");
+    } finally {
+      setModelBusy(false);
+    }
+  }
+
+  async function handleImportGguf(e: FormEvent) {
+    e.preventDefault();
+    if (!ggufPath.trim()) return;
+    setModelErr(null);
+    setModelMsg(null);
+    setModelBusy(true);
+    try {
+      const res = await importGgufOfflineModel({
+        gguf_path: ggufPath.trim(),
+        model_alias: modelAlias.trim() || "bharatlaw-legal-v2",
+      });
+      setModelMsg(res.message);
+      setGgufPath("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["offlineModels"] }),
+        queryClient.invalidateQueries({ queryKey: ["offlineStatus"] }),
+      ]);
+    } catch (err) {
+      setModelErr(err instanceof ApiClientError ? err.message : "GGUF import failed.");
+    } finally {
+      setModelBusy(false);
+    }
+  }
+
+  async function handlePullModel() {
+    if (!pullTag.trim()) return;
+    setModelErr(null);
+    setModelMsg(null);
+    setModelBusy(true);
+    try {
+      const res = await pullOfflineModel(pullTag.trim());
+      setModelMsg(res.message);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["offlineModels"] }),
+        queryClient.invalidateQueries({ queryKey: ["offlineStatus"] }),
+      ]);
+    } catch (err) {
+      setModelErr(err instanceof ApiClientError ? err.message : "Model download failed.");
+    } finally {
+      setModelBusy(false);
+    }
+  }
 
   async function handleAddLocalDoc(e: FormEvent) {
     e.preventDefault();
@@ -248,6 +324,171 @@ export function OfflinePage() {
             API key strictly private and never share keys in screenshots or public repositories.
           </p>
         </div>
+      </section>
+
+      {/* In-App Local AI Model Manager + How All 3 Legal Agents Work Inside This App */}
+      <section className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-semibold text-[var(--text-primary)]">
+              <Cpu className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+              Local AI Model Manager (All Inside This App — No Terminal Needed)
+            </h2>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Switch your active local model, import your downloaded <code>.gguf</code> file
+              (<code>bharatlaw-v2-q4_k_m.gguf</code>), or pull an open-weight model directly into
+              Ollama from right here.
+            </p>
+          </div>
+          {modelsQuery.data && (
+            <span className="rounded-full bg-emerald-950/70 px-3 py-1 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
+              Active: {modelsQuery.data.active_model}
+            </span>
+          )}
+        </div>
+
+        {/* Honest 3-Agent Local Architecture Table */}
+        <div className="overflow-x-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-[var(--border-subtle)] text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+              <tr>
+                <th className="px-3 py-2">Built-In Legal Agent</th>
+                <th className="px-3 py-2">What Runs It Locally</th>
+                <th className="px-3 py-2">Extra RAM</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--text-secondary)]">
+              <tr>
+                <td className="px-3 py-2 font-medium text-[var(--text-primary)]">1. Intake &amp; PDF Reviewer</td>
+                <td className="px-3 py-2">Deterministic Python + <code>pypdfium2</code> + <code>2024-07-01</code> IPC/BNS cutoff + injection guard</td>
+                <td className="px-3 py-2 text-emerald-400">~0 MB extra</td>
+              </tr>
+              <tr>
+                <td className="px-3 py-2 font-medium text-[var(--text-primary)]">2. Case Solver &amp; Verifier</td>
+                <td className="px-3 py-2">SQLite FTS5 + local vector RAG + <strong>1 shared Ollama model</strong> + strict quote &amp; SC precedent verifier</td>
+                <td className="px-3 py-2">1 shared model (~1.5–2 GB)</td>
+              </tr>
+              <tr>
+                <td className="px-3 py-2 font-medium text-[var(--text-primary)]">3. Sketch Flowchart &amp; PDF Builder</td>
+                <td className="px-3 py-2">Native Python SVG + ReportLab vector graphics (3–5 dynamic hand-drawn diagrams)</td>
+                <td className="px-3 py-2 text-emerald-400">~0 MB extra</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        {/* Installed models quick switcher */}
+        {modelsQuery.data && modelsQuery.data.installed_models.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+              Installed Models on This Laptop (click to activate):
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {modelsQuery.data.installed_models.map((m) => {
+                const isActive = m === modelsQuery.data?.active_model || m.startsWith(`${modelsQuery.data?.active_model}:`);
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    disabled={modelBusy || !user}
+                    onClick={() => void handleSelectModel(m)}
+                    className={`rounded-full border px-3 py-1 text-xs font-medium transition disabled:opacity-50 ${
+                      isActive
+                        ? "border-emerald-500/50 bg-emerald-950/60 text-emerald-300"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-gold-500/40 hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {isActive ? `✓ ${m}` : m}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Import .gguf & Pull from Ollama */}
+        {!user ? (
+          <p className="text-xs text-[var(--text-muted)]">
+            Sign in to switch, import, or download local Ollama models from inside the app.
+          </p>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            <form
+              onSubmit={(e) => void handleImportGguf(e)}
+              className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5"
+            >
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Import Your Downloaded <code>.gguf</code> File
+              </p>
+              <input
+                type="text"
+                required
+                value={ggufPath}
+                onChange={(e) => setGgufPath(e.target.value)}
+                placeholder="C:\Users\You\Downloads\bharatlaw-v2-q4_k_m.gguf"
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-[11px] text-[var(--text-primary)]"
+              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={modelAlias}
+                  onChange={(e) => setModelAlias(e.target.value)}
+                  placeholder="bharatlaw-legal-v2"
+                  className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
+                />
+                <button
+                  type="submit"
+                  disabled={modelBusy}
+                  className="rounded-lg bg-gold-500 px-3 py-1.5 text-xs font-semibold text-navy-950 hover:bg-gold-400 disabled:opacity-50"
+                >
+                  {modelBusy ? "Working…" : "Import & Activate"}
+                </button>
+              </div>
+              <p className="text-[10px] text-[var(--text-muted)]">
+                Automatically applies anti-loop &amp; stop tokens (<code>repeat_penalty 1.18</code>).
+              </p>
+            </form>
+
+            <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Download Open-Weight Model via Ollama
+              </p>
+              <div className="flex gap-2">
+                <select
+                  value={pullTag}
+                  onChange={(e) => setPullTag(e.target.value)}
+                  className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
+                >
+                  <option value="qwen2.5:1.5b">qwen2.5:1.5b (8 GB RAM · ~1 GB)</option>
+                  <option value="qwen2.5:3b">qwen2.5:3b (12–16 GB RAM · ~2 GB)</option>
+                  <option value="qwen2.5:7b-instruct">qwen2.5:7b-instruct (16+ GB / GPU · ~4.7 GB)</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={modelBusy}
+                  onClick={() => void handlePullModel()}
+                  className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-navy-950 hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  {modelBusy ? "Pulling…" : "Download"}
+                </button>
+              </div>
+              <p className="text-[10px] text-[var(--text-muted)]">
+                Runs locally on <code>127.0.0.1:11434</code> — zero cloud API keys needed.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {modelErr && (
+          <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200">
+            {modelErr}
+          </div>
+        )}
+        {modelMsg && (
+          <div role="status" className="rounded-lg border border-emerald-500/35 bg-emerald-950/30 p-3 text-xs text-emerald-200">
+            {modelMsg}
+          </div>
+        )}
       </section>
 
       {/* REAL Working Feature: Add Your Own Judgment / Report / Licensed Book to Local RAG */}

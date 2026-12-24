@@ -2284,6 +2284,58 @@ export function getOfflineSftExportUrl(maxRows = 500): string {
   return `${API_BASE}/offline/corpus/export-sft?max_rows=${maxRows}`;
 }
 
+export const LocalModelsStateSchema = z.object({
+  ollama_reachable: z.boolean(),
+  ollama_installed_cli: z.boolean(),
+  ollama_base_url: z.string(),
+  installed_models: z.array(z.string()),
+  active_model: z.string(),
+  recommended_models: z.array(
+    z.object({
+      name: z.string(),
+      ram: z.string(),
+      note: z.string(),
+    })
+  ),
+});
+
+export type LocalModelsState = z.infer<typeof LocalModelsStateSchema>;
+
+export function fetchOfflineModels(): Promise<LocalModelsState> {
+  return requestJson("/offline/models", LocalModelsStateSchema);
+}
+
+export function selectOfflineModel(
+  modelName: string
+): Promise<{ active_model: string; message: string }> {
+  return requestJson(
+    "/offline/models/select",
+    z.object({ active_model: z.string(), message: z.string() }),
+    { method: "POST", body: { model_name: modelName } }
+  );
+}
+
+export function importGgufOfflineModel(payload: {
+  gguf_path: string;
+  model_alias: string;
+}): Promise<{ model_name: string; message: string }> {
+  return requestJson(
+    "/offline/models/import-gguf",
+    z.object({ model_name: z.string(), message: z.string() }),
+    { method: "POST", body: payload }
+  );
+}
+
+export function pullOfflineModel(
+  modelName: string
+): Promise<{ model_name: string; message: string }> {
+  return requestJson(
+    "/offline/models/pull",
+    z.object({ model_name: z.string(), message: z.string() }),
+    { method: "POST", body: { model_name: modelName } }
+  );
+}
+
 // ---------------------------------------------------------------------------
 // 3-Agent Legal Workflow (Intake -> Hybrid RAG & Solver -> Sketch Flowcharts)
 // ---------------------------------------------------------------------------

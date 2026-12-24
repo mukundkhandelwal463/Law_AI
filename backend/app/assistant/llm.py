@@ -344,13 +344,20 @@ class LocalGroundedSynthesisLLMProvider(LLMProvider):
 
 
 def get_llm_provider(settings: Settings) -> LLMProvider:
-    """Resolve configured self-hosted LLM provider (offline mode falls back cleanly if down)."""
+    """Resolve configured self-hosted LLM provider (offline mode honors in-app model selection)."""
     if settings.APP_ENV == "test" or not settings.LLM_BASE_URL.strip():
         return LocalGroundedSynthesisLLMProvider()
+    active_model = settings.LLM_MODEL
+    if settings.APP_MODE == "offline":
+        from app.offline.model_manager import read_active_model_override
+
+        override = read_active_model_override(settings)
+        if override:
+            active_model = override
     return OpenWeightHTTPProvider(
         provider=settings.LLM_PROVIDER,
         base_url=settings.LLM_BASE_URL,
-        model_name=settings.LLM_MODEL,
+        model_name=active_model,
         timeout_seconds=settings.LLM_TIMEOUT_SECONDS,
         offline_fallback=(settings.APP_MODE == "offline"),
     )
