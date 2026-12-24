@@ -78,6 +78,7 @@ jobs:
             --hidden-import "app.case_intelligence.models" `
             --hidden-import "app.reports.models" `
             --hidden-import "app.updates.models" `
+            --hidden-import "app.offline.model_manager" `
             --hidden-import "uvicorn.logging" `
             --hidden-import "uvicorn.loops.auto" `
             --hidden-import "uvicorn.protocols.http.auto" `
@@ -90,8 +91,17 @@ jobs:
         run: npm install -g @tauri-apps/cli@2
 
       - name: Build Windows NSIS (.exe) & MSI installers
+        shell: pwsh
         working-directory: desktop
-        run: tauri build --bundles nsis,msi
+        run: |
+          Write-Host "Checking Tauri CLI, frontend dist, and PyInstaller sidecar..."
+          Get-Command tauri -ErrorAction Stop | Format-List Source, CommandType
+          tauri --version
+          if (-not (Test-Path "../frontend/dist/index.html")) {
+            throw "Missing ../frontend/dist/index.html"
+          }
+          Get-ChildItem "src-tauri/binaries" | Format-Table Name, Length
+          tauri build --bundles "nsis,msi"
 
       - name: Upload Windows Installer Artifacts
         uses: actions/upload-artifact@v4
