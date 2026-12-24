@@ -101,7 +101,7 @@ jobs:
             throw "Missing ../frontend/dist/index.html"
           }
           Get-ChildItem "src-tauri/binaries" | Format-Table Name, Length
-          tauri build --bundles "nsis,msi"
+          tauri build
 
       - name: Upload Windows Installer Artifacts
         uses: actions/upload-artifact@v4
