@@ -1264,10 +1264,11 @@ def run_agent1_intake(
     m_co = re.search(r"co[\-\s]?accused\s*:\s*([^\n.]{5,120})", combined_text, re.IGNORECASE)
     co_accused_note = m_co.group(1).strip() if m_co else None
 
-    # Crisp client-friendly title skipping noise headers
+    # Prefer attached PDF text for title/summary when user only typed a short cue like "solve".
+    title_source = pdf_text if (pdf_text and len(clean_prompt) < 80) else (clean_prompt or pdf_text)
     raw_lines = [
         ln.strip()
-        for ln in (clean_prompt or pdf_text).splitlines()
+        for ln in title_source.splitlines()
         if ln.strip()
         and not ln.strip().startswith("[Page ")
         and not re.fullmatch(r"Page\s+\d+", ln.strip(), re.IGNORECASE)
@@ -1290,7 +1291,7 @@ def run_agent1_intake(
     title = (first_line[:92] + ("…" if len(first_line) > 92 else "")) or "Indian Legal Case Brief"
 
     # Clean summary stripped of Page headers & disclaimer banner
-    summary_raw = clean_prompt or pdf_text
+    summary_raw = title_source
     summary_lines = [
         ln.strip()
         for ln in summary_raw.splitlines()

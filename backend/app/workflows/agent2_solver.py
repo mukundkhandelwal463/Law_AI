@@ -2235,8 +2235,32 @@ async def run_agent2_solver(
         "not applicable to this matter",
     )
 
-    def _scrub(raw_val: object, fallback: str) -> str:
+    def _is_grounded_llm_text(val: str) -> bool:
+        low_v = val.lower()
+        if any(
+            boiler in low_v
+            for boiler in (
+                "discussed all verified",
+                "all verified primary sources",
+                "dismissed all three petitions",
+            )
+        ):
+            return False
+        hit_vocab = {
+            tok
+            for h in live_hits
+            for tok in re.findall(r"[a-z]{4,}", f"{h.heading_path} {h.text[:400]}".lower())
+            if tok not in _GENERIC_LEGAL_STOPWORDS
+        }
+        val_tokens = {
+            tok for tok in re.findall(r"[a-z]{4,}", low_v) if tok not in _GENERIC_LEGAL_STOPWORDS
+        }
+        return len(val_tokens & hit_vocab) >= 2
+
+    def _scrub(raw_val: object, fallback: str, *, prefer_fallback: bool = False) -> str:
         nonlocal rejected_count
+        if prefer_fallback:
+            return fallback
         val = str(raw_val or "").strip() if parsed_llm else ""
         low_v = _norm_ws(val)
         if (
@@ -2244,6 +2268,9 @@ async def run_agent2_solver(
             or len(val) < 18
             or any(bp in low_v for bp in bad_llm_phrases)
             or (issues_norm and (low_v in issues_norm or issues_norm in low_v))
+            or rejected_count > 0
+            or unverified_quotes > 0
+            or not _is_grounded_llm_text(val)
         ):
             return fallback
         val = _strip_win_percentages(val)
@@ -2356,26 +2383,32 @@ async def run_agent2_solver(
         executive_summary=_scrub(
             parsed_llm.get("executive_summary") if (parsed_llm and not llm_abstained) else "",
             exec_fb,
+            prefer_fallback=True,
         ),
         substantive_laws=_scrub(
             parsed_llm.get("substantive_laws") if (parsed_llm and not llm_abstained) else "",
             substantive_fb,
+            prefer_fallback=True,
         ),
         procedural_analysis=_scrub(
             parsed_llm.get("procedural_analysis") if (parsed_llm and not llm_abstained) else "",
             procedural_fb,
+            prefer_fallback=True,
         ),
         evidence_analysis=_scrub(
             parsed_llm.get("evidence_analysis") if (parsed_llm and not llm_abstained) else "",
             evidence_fb,
+            prefer_fallback=True,
         ),
         defenses_and_remedies=_scrub(
             parsed_llm.get("defenses_and_remedies") if (parsed_llm and not llm_abstained) else "",
             defenses_fb,
+            prefer_fallback=True,
         ),
         limitations=_scrub(
             parsed_llm.get("limitations") if (parsed_llm and not llm_abstained) else "",
             "Research aid only — pre-2024 bare acts (IPC/CrPC/IEA) and additional Supreme Court / High Court rulings not yet in this offline DB should be checked on official India Code / e-SCR PDFs.",
+            prefer_fallback=True,
         ),
         qualitative_strength=strength,
         strength_explanation=strength_expl,

@@ -533,3 +533,63 @@ def test_cases_1_to_4_regression_matrix() -> None:
     assert "District Commission" in qa4[1].answer and "Jaipur" in qa4[1].answer
     assert "arbitration clause" in qa4[2].answer.lower() and "does not bar" in qa4[2].answer.lower()
     assert any(d.due_date == date(2027, 8, 5) for d in d4)
+
+
+def test_short_prompt_with_pdf_uses_pdf_title_and_ignores_hallucinated_llm_summary(
+    test_db_session: Session,
+) -> None:
+    """Short cue like 'solve' keeps PDF title, and 1.5B hallucinated summary never overwrites."""
+    import asyncio
+    from collections.abc import AsyncIterator
+
+    from app.core.adapters import AdapterHealth
+    from app.core.config import get_settings
+    from app.rag.embeddings import get_embedding_provider
+    from app.rag.keyword_search import SqlKeywordSearch
+    from app.rag.reranker import get_rerank_provider
+    from app.rag.vector_store import get_vector_store
+    from app.workflows.agent2_solver import run_agent2_solver
+
+    _seed_fictional_primary_law(test_db_session)
+    pdf_bytes = _make_sample_pdf(
+        "Date of Incident: 2025-11-15. A broke into B's house and struck B with an iron rod."
+    )
+    intake, combined = run_agent1_intake(
+        prompt="solve", pdf_bytes=pdf_bytes, pdf_filename="Case3_Sample.pdf"
+    )
+    assert intake.title != "solve"
+    assert "2025-11-15" in intake.cleaned_summary
+
+    class HallucinatingLLM:
+        model_name = "tiny-1.5b"
+
+        async def health_check(self) -> AdapterHealth:
+            return AdapterHealth(status="ok", backend="fake", detail="ok")
+
+        async def generate(self, system_prompt: str, user_prompt: str) -> str:
+            return (
+                '{"abstained": false, '
+                '"executive_summary": "The Supreme Court has dismissed all three petitions.", '
+                '"substantive_laws": "Grounded findings: Discussed all verified primary sources.", '
+                '"citations": []}'
+            )
+
+        async def stream(self, system_prompt: str, user_prompt: str) -> AsyncIterator[str]:
+            yield "{}"
+
+    settings = get_settings()
+    analysis = asyncio.run(
+        run_agent2_solver(
+            test_db_session,
+            intake=intake,
+            combined_text=combined,
+            embedder=get_embedding_provider(settings),
+            vector_store=get_vector_store(settings),
+            keyword_search=SqlKeywordSearch(test_db_session),
+            reranker=get_rerank_provider(settings),
+            llm=HallucinatingLLM(),
+            use_llm=True,
+        )
+    )
+    assert "dismissed all three petitions" not in analysis.executive_summary.lower()
+    assert "Analyzed under BNS_BNSS_BSA_2023" in analysis.executive_summary
