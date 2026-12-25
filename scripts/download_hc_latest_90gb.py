@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -45,7 +46,7 @@ def _aws_ls(s3_uri: str, *, recursive: bool = False, timeout: int = 180) -> str:
     if recursive:
         cmd.append("--recursive")
     last_err = ""
-    for attempt in range(1, 3):
+    for attempt in range(1, 5):
         try:
             proc = subprocess.run(
                 cmd,
@@ -59,25 +60,68 @@ def _aws_ls(s3_uri: str, *, recursive: bool = False, timeout: int = 180) -> str:
                 return proc.stdout
             last_err = proc.stderr.strip()[:300]
         except subprocess.TimeoutExpired:
-            last_err = f"timed out after {timeout}s (attempt {attempt}/2)"
+            last_err = f"timed out after {timeout}s"
+        if attempt < 4:
+            wait_s = min(30, 3 * (2 ** (attempt - 1)))
+            print(
+                f"  [retry {attempt}/4] aws s3 ls failed ({last_err}); waiting {wait_s}s...",
+                flush=True,
+            )
+            time.sleep(wait_s)
     raise RuntimeError(f"aws s3 ls failed ({s3_uri}): {last_err}")
 
 
-def _aws_cp(s3_uri: str, local_path: Path) -> None:
+def _aws_cp(s3_uri: str, local_path: Path, expected_size: int) -> tuple[bool, str]:
+    """Download with 5 retries, backoff & atomic .part rename. Never corrupts target .tar."""
     aws_bin = shutil.which("aws")
     if aws_bin is None:
         raise RuntimeError("AWS CLI ('aws') not found on PATH.")
     local_path.parent.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(
-        [aws_bin, "s3", "cp", s3_uri, str(local_path), "--no-sign-request", "--region", REGION],
-        shell=False,
-        capture_output=True,
-        text=True,
-        timeout=1800,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"aws s3 cp failed ({s3_uri}): {proc.stderr.strip()[:300]}")
+    part_path = local_path.with_name(f"{local_path.name}.part")
+    last_err = ""
+
+    for attempt in range(1, 6):
+        if part_path.exists():
+            part_path.unlink(missing_ok=True)
+        try:
+            proc = subprocess.run(
+                [
+                    aws_bin,
+                    "s3",
+                    "cp",
+                    s3_uri,
+                    str(part_path),
+                    "--no-sign-request",
+                    "--region",
+                    REGION,
+                ],
+                shell=False,
+                capture_output=True,
+                text=True,
+                timeout=1800,
+                check=False,
+            )
+            if proc.returncode == 0 and part_path.exists():
+                got_size = part_path.stat().st_size
+                if got_size == expected_size:
+                    part_path.replace(local_path)
+                    return True, ""
+                last_err = f"size mismatch (got {got_size}, expected {expected_size})"
+            else:
+                last_err = proc.stderr.strip()[:280] or f"exit {proc.returncode}"
+        except subprocess.TimeoutExpired:
+            last_err = "timed out after 1800s"
+
+        part_path.unlink(missing_ok=True)
+        if attempt < 5:
+            wait_s = min(30, 3 * (2 ** (attempt - 1)))
+            print(
+                f"  [retry {attempt}/5] network hiccup ({last_err[:120]}); waiting {wait_s}s...",
+                flush=True,
+            )
+            time.sleep(wait_s)
+
+    return False, last_err
 
 
 def _list_subdirs(s3_uri: str) -> list[str]:
@@ -216,21 +260,33 @@ def main() -> int:
                 if args.dry_run:
                     print(
                         f"[DRY RUN] {rel_key} ({size_b / (1024**2):.1f} MB) -> "
-                        f"{(planned_bytes + size_b) / (1024**3):.2f}/{args.max_gb:.1f} GiB"
+                        f"{(planned_bytes + size_b) / (1024**3):.2f}/{args.max_gb:.1f} GiB",
+                        flush=True,
                     )
+                    planned_bytes += size_b
+                    downloaded_count += 1
                 else:
                     print(
                         f"Downloading {rel_key} ({size_b / (1024**2):.1f} MB) -> "
-                        f"{(planned_bytes + size_b) / (1024**3):.2f}/{args.max_gb:.1f} GiB"
+                        f"{(planned_bytes + size_b) / (1024**3):.2f}/{args.max_gb:.1f} GiB",
+                        flush=True,
                     )
-                    _aws_cp(s3_uri, local_f)
-                    manifest["downloaded"][rel_key] = size_b
-                    if not args.dry_run:
-                        manifest["updated_at"] = datetime.now(UTC).isoformat()
-                        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-
-                planned_bytes += size_b
-                downloaded_count += 1
+                    ok, err = _aws_cp(s3_uri, local_f, size_b)
+                    failed_map = manifest.setdefault("failed", {})
+                    if ok:
+                        manifest["downloaded"][rel_key] = size_b
+                        failed_map.pop(rel_key, None)
+                        planned_bytes += size_b
+                        downloaded_count += 1
+                    else:
+                        print(
+                            f"  [SKIPPED] {rel_key} after 5 retries ({err[:140]}). "
+                            "Rerun later to pick it up.",
+                            flush=True,
+                        )
+                        failed_map[rel_key] = err[:240]
+                    manifest["updated_at"] = datetime.now(UTC).isoformat()
+                    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
             for ec in empty_courts:
                 court_queues.pop(ec, None)
 
