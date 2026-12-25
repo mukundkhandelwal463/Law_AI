@@ -21,7 +21,7 @@ import {
   SquarePen,
   X,
 } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ApiClientError,
   askLegalQuestion,
@@ -66,10 +66,12 @@ function friendlyRegime(regime: string): string {
       return "BNS / BNSS / BSA 2023";
     case "IPC_CRPC_IEA_1872":
       return "IPC / CrPC / IEA 1872";
+    case "MIXED_TRANSITION":
+      return "Mixed: IPC (pre-Jul 2024) + BNS";
     case "UNSPECIFIED_DATE":
       return "Date Needed";
     default:
-      return "Civil / Constitutional";
+      return "Civil / Special Statute";
   }
 }
 
@@ -180,6 +182,22 @@ function AssistantMessageCard({ msg }: { msg: ChatMessageItem }) {
     );
   }
 
+  const rawJson = msg.structured_answer_json as Record<string, unknown> | null;
+  if (rawJson && rawJson.__kind === "workflow_brief" && rawJson.workflow) {
+    const wf = rawJson.workflow as WorkflowAnalysisResponse;
+    return (
+      <CaseBriefBubble
+        entry={{
+          id: wf.run_id || msg.id,
+          userPrompt: String(rawJson.user_prompt || ""),
+          attachedFilename: rawJson.attached_filename ? String(rawJson.attached_filename) : null,
+          result: wf,
+        }}
+        hideUserBubble
+      />
+    );
+  }
+
   const structured: StructuredLegalAnswer | null = msg.structured_answer_json;
   const citations: VerifiedCitation[] = msg.citations_json ?? [];
   const warnings = msg.warnings_json ?? [];
@@ -244,7 +262,13 @@ function AssistantMessageCard({ msg }: { msg: ChatMessageItem }) {
   );
 }
 
-function CaseBriefBubble({ entry }: { entry: BriefEntry }) {
+function CaseBriefBubble({
+  entry,
+  hideUserBubble = false,
+}: {
+  entry: BriefEntry;
+  hideUserBubble?: boolean;
+}) {
   const { result } = entry;
   const [downloading, setDownloading] = useState(false);
   const [dlError, setDlError] = useState<string | null>(null);
@@ -276,19 +300,21 @@ function CaseBriefBubble({ entry }: { entry: BriefEntry }) {
   return (
     <div className="space-y-3">
       {/* User Bubble */}
-      <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl bg-[var(--bg-surface)] px-4 py-2.5 text-sm text-[var(--text-primary)] ring-1 ring-[var(--border-subtle)]">
-          {entry.attachedFilename && (
-            <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full bg-gold-500/15 px-2.5 py-0.5 text-[11px] text-gold-300">
-              <Paperclip className="h-3 w-3" aria-hidden="true" />
-              {entry.attachedFilename}
-            </div>
-          )}
-          <p className="whitespace-pre-wrap text-xs leading-relaxed">
-            {entry.userPrompt || "Analyze attached case PDF and build strategy brief + flowcharts."}
-          </p>
+      {!hideUserBubble && (
+        <div className="flex justify-end">
+          <div className="max-w-[85%] rounded-2xl bg-[var(--bg-surface)] px-4 py-2.5 text-sm text-[var(--text-primary)] ring-1 ring-[var(--border-subtle)]">
+            {entry.attachedFilename && (
+              <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full bg-gold-500/15 px-2.5 py-0.5 text-[11px] text-gold-300">
+                <Paperclip className="h-3 w-3" aria-hidden="true" />
+                {entry.attachedFilename}
+              </div>
+            )}
+            <p className="whitespace-pre-wrap text-xs leading-relaxed">
+              {entry.userPrompt || "Analyze attached case PDF and build strategy brief + flowcharts."}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Assistant Brief Bubble */}
       <article className="flex gap-3">
@@ -335,6 +361,54 @@ function CaseBriefBubble({ entry }: { entry: BriefEntry }) {
           <p className="rounded-lg border border-amber-500/25 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-100/90">
             <strong>Honest strength note:</strong> {result.analysis.strength_explanation} (No fabricated win %.)
           </p>
+
+          {(result.intake.prompt_injection_warning || (result.analysis.flagged_input_citations ?? []).length > 0) && (
+            <div className="space-y-1 rounded-lg border border-rose-500/35 bg-rose-950/25 px-3 py-2 text-[11px] text-rose-100">
+              {result.intake.prompt_injection_warning && (
+                <p>
+                  <strong>Ignored planted instruction(s):</strong>{" "}
+                  {(result.intake.planted_instructions ?? []).join(" | ")}
+                </p>
+              )}
+              {(result.analysis.flagged_input_citations ?? []).length > 0 && (
+                <p>
+                  <strong>Flagged unverifiable citation(s):</strong>{" "}
+                  {(result.analysis.flagged_input_citations ?? []).join("; ")}
+                </p>
+              )}
+            </div>
+          )}
+
+          {(result.analysis.question_answers ?? []).length > 0 && (
+            <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+              <h4 className="text-xs font-semibold text-gold-300">
+                Direct Answers to Case Questions ({result.analysis.question_answers?.length})
+              </h4>
+              {(result.analysis.question_answers ?? []).map((qa) => (
+                <div key={qa.number} className="border-l-2 border-gold-500/50 pl-2.5 text-xs">
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    Q{qa.number}. {qa.question}
+                  </p>
+                  <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">{qa.answer}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(result.analysis.statutory_deadlines ?? []).length > 0 && (
+            <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+              <h4 className="text-xs font-semibold text-sky-300">
+                Calculated Statutory Deadlines &amp; Custody Limits
+              </h4>
+              {(result.analysis.statutory_deadlines ?? []).map((dl) => (
+                <div key={dl.label} className="text-xs text-[var(--text-secondary)]">
+                  <span className="font-semibold text-[var(--text-primary)]">{dl.label}:</span>{" "}
+                  {dl.window_description}{" "}
+                  <span className="text-[10px] text-amber-300">({dl.legal_basis})</span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Clean View Tabs */}
           <div className="flex flex-wrap gap-1.5 border-b border-[var(--border-subtle)] pb-2">
@@ -479,6 +553,8 @@ function CaseBriefBubble({ entry }: { entry: BriefEntry }) {
 export function AssistantPage() {
   const { user, isLoading } = useAuth();
   const queryClient = useQueryClient();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -498,12 +574,19 @@ export function AssistantPage() {
     if (sessParam) {
       setActiveSessionId(sessParam);
       setBriefEntries([]);
+      setError(null);
+    } else if (location.state && typeof location.state === "object" && "resetChat" in location.state) {
+      setActiveSessionId(null);
+      setBriefEntries([]);
+      setPdfFile(null);
+      setCaseBriefMode(false);
+      setError(null);
     }
     const qParam = searchParams.get("q");
     if (qParam) setQuery(qParam);
     const dateParam = searchParams.get("as_of_date");
     if (dateParam) setAsOfDate(dateParam);
-  }, [searchParams]);
+  }, [searchParams, location.state]);
 
   const sessionsQuery = useQuery({
     queryKey: ["chatSessions"],
@@ -570,20 +653,32 @@ export function AssistantPage() {
         fd.append("prompt", text);
         if (effectiveDate) fd.append("as_of_date", effectiveDate);
         fd.append("use_llm", String(useLlm));
+        if (activeSessionId) fd.append("session_id", activeSessionId);
         if (pdfFile) fd.append("file", pdfFile);
         const result = await runThreeAgentWorkflow(fd);
-        setBriefEntries((prev) => [
-          ...prev,
-          {
-            id: result.run_id,
-            userPrompt: text,
-            attachedFilename: pdfFile?.name ?? null,
-            result,
-          },
-        ]);
         setQuery("");
         setPdfFile(null);
         if (fileInputRef.current) fileInputRef.current.value = "";
+        if (result.session_id) {
+          setActiveSessionId(result.session_id);
+          setBriefEntries([]);
+          navigate(`/assistant?session=${result.session_id}`, { replace: true });
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["chatSessions"] }),
+            queryClient.invalidateQueries({ queryKey: ["sidebarChats"] }),
+            queryClient.invalidateQueries({ queryKey: ["chatSessionDetail", result.session_id] }),
+          ]);
+        } else {
+          setBriefEntries((prev) => [
+            ...prev,
+            {
+              id: result.run_id,
+              userPrompt: text,
+              attachedFilename: pdfFile?.name ?? null,
+              result,
+            },
+          ]);
+        }
       } else {
         const res = await askLegalQuestion({
           query: text,
@@ -592,6 +687,7 @@ export function AssistantPage() {
         });
         setQuery("");
         setActiveSessionId(res.session_id);
+        navigate(`/assistant?session=${res.session_id}`, { replace: true });
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ["chatSessions"] }),
           queryClient.invalidateQueries({ queryKey: ["sidebarChats"] }),
@@ -623,6 +719,7 @@ export function AssistantPage() {
     setPdfFile(null);
     setCaseBriefMode(false);
     setError(null);
+    navigate("/assistant", { replace: true });
   }
 
   const messages = detailQuery.data?.messages ?? [];
@@ -666,6 +763,7 @@ export function AssistantPage() {
                 setActiveSessionId(sess.id);
                 setBriefEntries([]);
                 setShowHistory(false);
+                navigate(`/assistant?session=${sess.id}`, { replace: true });
               }}
               className={`rounded-full border px-3 py-1 text-xs transition ${
                 activeSessionId === sess.id

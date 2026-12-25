@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFil
 from sqlalchemy.orm import Session
 
 from app.api.v1.assistant import get_llm_provider_dep
+from app.assistant.models import AnswerVerificationStatus, ChatMessage, ChatRole, ChatSession
 from app.auth.audit import record_audit_log
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
@@ -74,6 +75,7 @@ async def post_workflow_analyze(
     prompt: Annotated[str, Form()] = "",
     as_of_date: Annotated[str | None, Form()] = None,
     use_llm: Annotated[bool, Form()] = True,
+    session_id: Annotated[str | None, Form()] = None,
     file: Annotated[UploadFile | None, File()] = None,
 ) -> WorkflowAnalysisResponse:
     """Execute Agent 1 (intake/PDF/cutoff), Agent 2 (RAG + solver), Agent 3 (sketch SVGs)."""
@@ -119,6 +121,82 @@ async def post_workflow_analyze(
     flowcharts = build_agent3_flowcharts(intake, analysis)
     run_id = str(uuid.uuid4())
 
+    # Persist every brief inside an owner-isolated ChatSession for Recents/History & chat memory
+    chat_session: ChatSession | None = None
+    cleaned_sid = (session_id or "").strip()
+    if cleaned_sid:
+        try:
+            parsed_sid = uuid.UUID(cleaned_sid)
+            existing = db.get(ChatSession, parsed_sid)
+            if existing is not None and existing.owner_id == current_user.id:
+                chat_session = existing
+        except ValueError:
+            chat_session = None
+
+    if chat_session is None:
+        chat_session = ChatSession(
+            owner_id=current_user.id,
+            title=intake.title[:120] or "Case Strategy Brief",
+            as_of_date=intake.incident_date,
+            language="en",
+            prompt_version="bharatlaw-workflow-v2",
+            model_name=analysis.model_name[:120],
+        )
+        db.add(chat_session)
+        db.flush()
+
+    response_payload = WorkflowAnalysisResponse(
+        run_id=run_id,
+        session_id=str(chat_session.id),
+        intake=intake,
+        analysis=analysis,
+        flowcharts=flowcharts,
+    )
+
+    user_display = (
+        prompt.strip()
+        or f"[Case PDF: {pdf_filename or 'uploaded.pdf'}] Analyze facts & build brief + flowcharts."
+    )
+    qa_mem = "\n".join(
+        f"Q{qa.number}: {qa.question} -> {qa.answer}" for qa in analysis.question_answers
+    )
+    dl_mem = "\n".join(f"- {d.label}: {d.window_description}" for d in analysis.statutory_deadlines)
+    assistant_memory_text = (
+        f"Case Brief: {intake.title}\n"
+        f"Regime: {intake.criminal_regime} ({intake.regime_explanation})\n"
+        f"Summary: {intake.cleaned_summary}\n"
+        f"Deadlines:\n{dl_mem}\n"
+        f"Q&A:\n{qa_mem}\n"
+        f"Strength: {analysis.qualitative_strength} — {analysis.strength_explanation}"
+    )[:3600]
+
+    db.add(
+        ChatMessage(
+            session_id=chat_session.id,
+            owner_id=current_user.id,
+            role=ChatRole.USER.value,
+            content=user_display[:4000],
+            verification_status=AnswerVerificationStatus.USER_QUERY.value,
+        )
+    )
+    db.add(
+        ChatMessage(
+            session_id=chat_session.id,
+            owner_id=current_user.id,
+            role=ChatRole.ASSISTANT.value,
+            content=assistant_memory_text,
+            structured_answer_json={
+                "__kind": "workflow_brief",
+                "user_prompt": prompt.strip(),
+                "attached_filename": pdf_filename,
+                "workflow": response_payload.model_dump(mode="json"),
+            },
+            verification_status=analysis.verification_status[:40],
+            prompt_version="bharatlaw-workflow-v2",
+            model_name=analysis.model_name[:120],
+        )
+    )
+
     record_audit_log(
         db,
         actor_id=current_user.id,
@@ -130,17 +208,13 @@ async def post_workflow_analyze(
             "citations_count": len(analysis.citations),
             "pdf_attached": bool(pdf_bytes),
             "verification_status": analysis.verification_status,
+            "session_id": str(chat_session.id),
         },
         request_id=str(getattr(request.state, "request_id", "workflow")),
     )
     db.commit()
 
-    return WorkflowAnalysisResponse(
-        run_id=run_id,
-        intake=intake,
-        analysis=analysis,
-        flowcharts=flowcharts,
-    )
+    return response_payload
 
 
 @workflow_router.post(

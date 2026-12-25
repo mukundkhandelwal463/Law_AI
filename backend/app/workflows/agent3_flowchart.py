@@ -339,6 +339,8 @@ def build_agent3_flowcharts(
         + analysis.similar_cases_mixed
     )
     ctypes = set(intake.case_types)
+    has_consumer = "consumer_protection" in ctypes
+    has_land = "land_double_sale" in ctypes
     has_cheque = "cheque_bounce" in ctypes
     has_default_bail = "default_bail_custody" in ctypes
     has_embezzlement = "embezzlement_fraud" in ctypes
@@ -351,7 +353,15 @@ def build_agent3_flowcharts(
     charts: list[FlowchartDiagram] = []
 
     # 1. Case Overview & Winning Path (ALWAYS — tailored to case_types!)
-    if has_cheque:
+    if has_consumer:
+        subst_line = (
+            "Verify Consumer §2(7)/(10)/(11), District forum §34(2)(d), §69 & product liability."
+        )
+    elif has_land:
+        subst_line = (
+            "Map IPC §420 vs BNS §318(4), BNSS §173(4)/§175(3) FIR & Specific Performance suit."
+        )
+    elif has_cheque:
         subst_line = "Verify NI Act §138 cheque validity, 30-day notice, 15-day cure & §142 filing."
     elif has_default_bail and has_embezzlement:
         subst_line = "Separate pre/post-July 2024 acts (CBT/cheating) & track 60/90-day bail clock."
@@ -424,6 +434,144 @@ def build_agent3_flowcharts(
             e1,
         )
     )
+
+    # 2.0 Consumer Protection Act 2019 Chart (ONLY when consumer_protection!)
+    if has_consumer:
+        ncp = [
+            FlowchartNode(
+                id="cp_1",
+                title="1. Consumer & Defect",
+                body="Establish consumer (§2(7)), defect (§2(10)) or deficiency (§2(11)).",
+                tone="amber",
+                col=0,
+                row=0,
+            ),
+            FlowchartNode(
+                id="cp_2",
+                title="2. Forum & City",
+                body=f"District Commission <= Rs. 50L at {intake.court_city or 'residence/work'} (§34(2)(d)).",
+                tone="sky",
+                col=1,
+                row=0,
+            ),
+            FlowchartNode(
+                id="cp_3",
+                title="3. 2-Yr Limitation",
+                body="File within 2 yrs of cause of action (§69); arbitration clause is no bar.",
+                tone="sage",
+                col=2,
+                row=0,
+            ),
+            FlowchartNode(
+                id="cp_6",
+                title="6. 45-Day Appeal",
+                body="State Commission appeal in 45 days with 50% award deposit (§41).",
+                tone="slate",
+                col=0,
+                row=1,
+            ),
+            FlowchartNode(
+                id="cp_5",
+                title="5. Relief & Testing",
+                body="Refund/replace/compensation (§39) + lab testing request (§38(2)(c)).",
+                tone="cream",
+                col=1,
+                row=1,
+            ),
+            FlowchartNode(
+                id="cp_4",
+                title="4. Product Liability",
+                body="Manufacturer (§84), dealer grounds (§86), misuse/alteration (§87).",
+                tone="rose",
+                col=2,
+                row=1,
+            ),
+        ]
+        ecp = [
+            FlowchartEdge(source="cp_1", target="cp_2", label="Qualify"),
+            FlowchartEdge(source="cp_2", target="cp_3", label="Jurisdict."),
+            FlowchartEdge(source="cp_3", target="cp_4", label="Liability"),
+            FlowchartEdge(source="cp_4", target="cp_5", label="Remedy"),
+            FlowchartEdge(source="cp_5", target="cp_6", label="Appeal"),
+        ]
+        charts.append(
+            _make_diagram(
+                "consumer_protection_sketch",
+                f"{len(charts) + 1}. Consumer Protection Act 2019 Complaint Path",
+                "Civil Forum · Limitation · Product Liability · Testing & Appeal",
+                ncp,
+                ecp,
+            )
+        )
+
+    # 2.0B Land Double-Sale Chart (ONLY when land_double_sale!)
+    if has_land:
+        nl = [
+            FlowchartNode(
+                id="ld_1",
+                title="1. Split Payments",
+                body="Pre-Jul 2024: IPC §420. Post-Jul 2024: BNS §318(4).",
+                tone="amber",
+                col=0,
+                row=0,
+            ),
+            FlowchartNode(
+                id="ld_2",
+                title="2. Police Refusal",
+                body="Send SP letter (BNSS §173(4)) -> Magistrate (§175(3) + affidavit).",
+                tone="sky",
+                col=1,
+                row=0,
+            ),
+            FlowchartNode(
+                id="ld_3",
+                title="3. Civil Suit (3 Yrs)",
+                body="Specific Performance + Injunction within 3 yrs (Limitation Art. 54).",
+                tone="sage",
+                col=2,
+                row=0,
+            ),
+            FlowchartNode(
+                id="ld_6",
+                title="6. Reg. Act §49",
+                body="Unregistered agreement admissible for specific performance (check stamp).",
+                tone="slate",
+                col=0,
+                row=1,
+            ),
+            FlowchartNode(
+                id="ld_5",
+                title="5. Subsequent Buyer",
+                body="Test if buyer holds good-faith registered deed without notice (SRA §19(b)).",
+                tone="cream",
+                col=1,
+                row=1,
+            ),
+            FlowchartNode(
+                id="ld_4",
+                title="4. Alt. Refund (§22)",
+                body="Prove readiness & willingness (§16(c)); seek refund in alternative.",
+                tone="rose",
+                col=2,
+                row=1,
+            ),
+        ]
+        el = [
+            FlowchartEdge(source="ld_1", target="ld_2", label="FIR Path"),
+            FlowchartEdge(source="ld_2", target="ld_3", label="Civil Path"),
+            FlowchartEdge(source="ld_3", target="ld_4", label="Relief"),
+            FlowchartEdge(source="ld_4", target="ld_5", label="Notice"),
+            FlowchartEdge(source="ld_5", target="ld_6", label="Evidence"),
+        ]
+        charts.append(
+            _make_diagram(
+                "land_double_sale_sketch",
+                f"{len(charts) + 1}. Land Double-Sale: Criminal & Civil Strategy Path",
+                "IPC/BNS Per Payment · BNSS §173(4)/§175(3) · Specific Relief & Art. 54",
+                nl,
+                el,
+            )
+        )
 
     # 2A. Cheque Bounce §138 Timeline Chart (ONLY when cheque_bounce!)
     if has_cheque:

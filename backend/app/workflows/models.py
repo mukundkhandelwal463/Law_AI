@@ -18,6 +18,8 @@ CaseType = Literal[
     "embezzlement_fraud",
     "violence_housebreaking",
     "arrest_safeguards",
+    "consumer_protection",
+    "land_double_sale",
     "contract_civil",
     "constitutional_writ",
     "general",
@@ -78,11 +80,25 @@ class Agent1IntakeResult(BaseModel):
     incident_date_end: date | None = None
     incident_date_source: str | None = None
     arrest_date: date | None = None
+    restraint_datetime: str | None = None
+    grounds_datetime: str | None = None
+    remand_datetime: str | None = None
+    default_bail_filed_date: date | None = None
+    added_section_date: date | None = None
+    chargesheet_date: date | None = None
+    bail_order_date: date | None = None
     filing_date: date | None = None
     cheque_date: date | None = None
     dishonour_date: date | None = None
     notice_date: date | None = None
     notice_receipt_date: date | None = None
+    agreement_date: date | None = None
+    performance_due_date: date | None = None
+    police_refusal_date: date | None = None
+    payment_events: list[str] = Field(default_factory=list)
+    amount_claimed_rs: int | None = None
+    court_city: str | None = None
+    co_accused_note: str | None = None
     criminal_regime: CriminalRegime
     regime_explanation: str
     regime_breakdown: list[str] = Field(default_factory=list)
@@ -225,6 +241,7 @@ class WorkflowAnalysisResponse(BaseModel):
     """End-to-end 3-agent response returned to the UI and accepted by /workflow/pdf."""
 
     run_id: str
+    session_id: str | None = None
     intake: Agent1IntakeResult
     analysis: Agent2AnalysisResult
     flowcharts: list[FlowchartDiagram] = Field(default_factory=list)

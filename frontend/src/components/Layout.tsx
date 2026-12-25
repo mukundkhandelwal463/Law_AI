@@ -100,7 +100,7 @@ export function Layout({ children }: LayoutProps) {
 
   const chatsQuery = useQuery({
     queryKey: ["sidebarChats", user?.id],
-    queryFn: () => fetchChatSessions(1, 8),
+    queryFn: () => fetchChatSessions(1, 20),
     enabled: Boolean(user),
     retry: false,
   });
@@ -550,6 +550,7 @@ export function Layout({ children }: LayoutProps) {
             </Link>
             <Link
               to="/assistant"
+              state={{ resetChat: Date.now() }}
               className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-medium text-[var(--text-primary)] ring-1 ring-[var(--border-subtle)] transition hover:bg-[var(--bg-surface-hover)]"
             >
               <SquarePen className="h-3 w-3 text-gold-400" aria-hidden="true" />

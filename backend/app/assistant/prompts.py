@@ -53,12 +53,23 @@ def build_legal_qa_prompts(
     outcome: RetrievalOutcome,
     as_of_date: date | None,
     prior_turns: list[tuple[str, str]],
+    max_turns: int = 24,
+    max_history_chars: int = 12000,
 ) -> tuple[str, str]:
-    """Assemble hardened system + user prompts separating instructions from retrieved passages."""
+    """Assemble hardened system + user prompts with full context-window chat memory."""
     context_lines: list[str] = []
-    for role, text in prior_turns[-4:]:
-        safe_turn = _sanitize_untrusted_text(text)[:400]
-        context_lines.append(f"- {role.upper()}: {safe_turn}")
+    used_chars = 0
+    for role, text in reversed(prior_turns[-max_turns:]):
+        safe_turn = _sanitize_untrusted_text(text).strip()
+        if not safe_turn:
+            continue
+        clipped = safe_turn[:1600]
+        entry = f"- {role.upper()}: {clipped}"
+        if used_chars + len(entry) > max_history_chars and context_lines:
+            break
+        context_lines.append(entry)
+        used_chars += len(entry)
+    context_lines.reverse()
 
     source_blocks: list[str] = []
     for hit in outcome.hits:

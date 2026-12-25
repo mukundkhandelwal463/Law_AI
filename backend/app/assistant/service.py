@@ -149,31 +149,47 @@ async def prepare_retrieval_and_prompts(
     state: str | None = None,
     top_k: int = 8,
 ) -> tuple[ChatSession, RetrievalOutcome, str, str]:
-    """Run hybrid retrieval and assemble hardened prompts with owner-checked session."""
+    """Run hybrid retrieval and assemble hardened prompts with full chat-context memory."""
+    session, prior_turns = _resolve_or_create_session(
+        db,
+        owner_id=owner_id,
+        session_id=session_id,
+        title_seed=query,
+        as_of_date=as_of_date,
+        language="en",
+        model_name=llm_model_name,
+    )
+    # Enrich short follow-up questions with recent chat context (like ChatGPT / Gemini)
+    retrieval_query = query.strip()
+    if prior_turns and len(retrieval_query.split()) <= 12:
+        prev_user = next(
+            (
+                txt
+                for role, txt in reversed(prior_turns)
+                if role == ChatRole.USER.value and txt.strip()
+            ),
+            "",
+        )
+        if prev_user:
+            retrieval_query = f"{prev_user[:420]} {retrieval_query}".strip()
+
     retrieval = await retrieve_hybrid(
         db,
-        query=query,
+        query=retrieval_query,
         embedder=embedder,
         vector_store=vector_store,
         keyword_search=keyword_search,
         reranker=reranker,
-        as_of_date=as_of_date,
+        as_of_date=as_of_date or session.as_of_date,
         source_type=source_type,
         authority_level=authority_level,
         court_level=court_level,
         state=state,
         top_k=top_k,
     )
-    effective_as_of = retrieval.analysis.detected_event_date
-    session, prior_turns = _resolve_or_create_session(
-        db,
-        owner_id=owner_id,
-        session_id=session_id,
-        title_seed=query,
-        as_of_date=effective_as_of,
-        language=retrieval.analysis.language,
-        model_name=llm_model_name,
-    )
+    effective_as_of = retrieval.analysis.detected_event_date or session.as_of_date
+    if effective_as_of and session.as_of_date is None:
+        session.as_of_date = effective_as_of
     system_prompt, user_prompt = build_legal_qa_prompts(
         query=query,
         outcome=retrieval,

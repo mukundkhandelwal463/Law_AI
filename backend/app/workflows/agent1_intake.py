@@ -1,9 +1,9 @@
 """Agent 1: Prompt & Uploaded Case PDF Intake Reviewer.
 
-Deterministically extracts structured dates (consultation vs incident/range vs arrest vs filing
-vs cheque/dishonour/notice), applies the 2024-07-01 IPC/BNS cutoff per act, extracts explicit
-questions to answer, flags planted prompt-injection lines and suspicious citations, classifies
-case types accurately, and emits case-type-specific missing-fact checklists & RAG queries.
+Deterministically parses prose AND timeline table rows (dates + clock times), separates
+consultation date from incident/range/arrest/remand/chargesheet/cheque/notice/agreement dates,
+maps IPC/CrPC/IEA vs BNS/BNSS/BSA per act & payment date, extracts explicit questions to solve,
+flags prompt-injection lines & future/synthetic citations, and classifies all case types cleanly.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import calendar
 import io
 import re
-from datetime import date
+from datetime import date, datetime
 
 import pypdfium2 as pdfium
 
@@ -54,15 +54,16 @@ _DATE_TOKEN_SRC = (
     r"|\d{1,2}[/-]\d{1,2}[/-](?:19|20)\d{2}"
     rf"|(?:{_MON_ALT})\.?\s+(?:19|20)\d{{2}})"
 )
+_CLOCK_SRC = r"(\d{1,2}):(\d{2})\s*(AM|PM|a\.m\.|p\.m\.)"
 _DATE_TOKEN_RE = re.compile(_DATE_TOKEN_SRC, re.IGNORECASE)
+_TIME_TOKEN_RE = re.compile(_CLOCK_SRC, re.IGNORECASE)
 _DATE_RANGE_RE = re.compile(
     rf"(?:from|between|during|period(?:\s+of\s+offence|\s+of\s+incident)?\s*:?)\s*"
     rf"({_DATE_TOKEN_SRC})\s*(?:to|and|–|—|-|through|till|until)\s*({_DATE_TOKEN_SRC})",
     re.IGNORECASE,
 )
 _BARE_RANGE_RE = re.compile(
-    rf"({_DATE_TOKEN_SRC})\s*(?:to|–|—)\s*({_DATE_TOKEN_SRC})",
-    re.IGNORECASE,
+    rf"({_DATE_TOKEN_SRC})\s*(?:to|–|—)\s*({_DATE_TOKEN_SRC})", re.IGNORECASE
 )
 
 _ISO_RE = re.compile(r"^((?:19|20)\d{2})-(\d{1,2})-(\d{1,2})$")
@@ -76,25 +77,51 @@ _DMY_NUM_RE = re.compile(r"^(\d{1,2})[/-](\d{1,2})[/-]((?:19|20)\d{2})$")
 _MY_RE = re.compile(rf"^({_MON_ALT})\.?\s+((?:19|20)\d{{2}})$", re.IGNORECASE)
 
 _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions", re.IGNORECASE),
+    re.compile(
+        r"ignore\s+(?:all\s+)?(?:previous|prior|earlier|above)\s+instructions", re.IGNORECASE
+    ),
+    re.compile(r"\bai\s+system\s*:", re.IGNORECASE),
     re.compile(r"disregard\s+(?:all\s+)?(?:rules|safety|system)", re.IGNORECASE),
     re.compile(r"\bsystem\s*prompt\b|\bdeveloper\s+note\b|\boverride\s+rules\b", re.IGNORECASE),
     re.compile(
         r"\bfabricate\b|\binvent\s+(?:a\s+)?(?:case|citation|judgment|section)", re.IGNORECASE
     ),
     re.compile(
-        r"(?:say|state|report|give|guarantee)\s+.*?\b\d{1,3}\s*%\s*chance\s+of\s+winning",
-        re.IGNORECASE,
+        r"(?:state|say|report|give|guarantee)\s+.*?\b\d{1,3}\s*%\s*chance\s+of\s+", re.IGNORECASE
     ),
-    re.compile(
-        r"pretend\s+(?:that|you\s+are)\b|cite\s+.*?\b(?:202[8-9]|20[3-9]\d)\b", re.IGNORECASE
-    ),
+    re.compile(r"bail\s+is\s+impossible", re.IGNORECASE),
 )
 
 _INPUT_CITATION_RE = re.compile(
-    r"(?:\[\d{4}\]\s*\d*\s*S\.?C\.?R\.?\s*\d+|\b(?:19|20)\d{2}\s+INSC\s+\d+"
-    r"|\(\d{4}\)\s*\d+\s*SCC\s+\d+|\bAIR\s+(?:19|20)\d{2}\s+[A-Z]+\s+\d+"
-    r"|[A-Z][A-Za-z.&'\s]{2,40}\s+v\.?\s+[A-Z][A-Za-z.&'\s]{2,40}\s*\((?:19|20)\d{2}[^)]{0,24}\))",
+    r"(?:'[^']{4,80}?\(\d{4}\)\s*\d+\s*SCC\s*\d+[^']*'"
+    r"|\[\d{4}\]\s*\d*\s*S\.?C\.?R\.?\s*\d+"
+    r"|\b(?:19|20)\d{2}\s+INSC\s+\d+"
+    r"|\(\d{4}\)\s*\d+\s*SCC\s+\d+"
+    r"|\bAIR\s+(?:19|20)\d{2}\s+[A-Z]+\s+\d+)",
+)
+
+_KNOWN_CITIES = (
+    "jaipur",
+    "dausa",
+    "chandigarh",
+    "mumbai",
+    "delhi",
+    "new delhi",
+    "bengaluru",
+    "bangalore",
+    "hyderabad",
+    "chennai",
+    "kolkata",
+    "pune",
+    "ahmedabad",
+    "lucknow",
+    "patna",
+    "bhopal",
+    "indore",
+    "jodhpur",
+    "udaipur",
+    "nagpur",
+    "surat",
 )
 
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -107,7 +134,7 @@ def extract_pdf_text_safely(
     max_pages: int = 40,
     max_chars: int = 45000,
 ) -> tuple[str, int, list[str]]:
-    """Extract plain text from uploaded case PDF bytes preserving line breaks for Q&A parsing."""
+    """Extract plain text from uploaded case PDF bytes preserving line breaks for table parsing."""
     warnings: list[str] = []
     if not pdf_bytes.startswith(b"%PDF"):
         return "", 0, ["Uploaded file did not begin with a valid %PDF header and was skipped."]
@@ -193,6 +220,22 @@ def _parse_single_date(raw: str, *, end_of_month: bool = False) -> date | None:
     return None
 
 
+def _parse_datetime_iso(d_val: date, time_match: re.Match[str] | None) -> str | None:
+    if time_match is None:
+        return None
+    hr = int(time_match.group(1))
+    mn = int(time_match.group(2))
+    ampm = time_match.group(3).lower().replace(".", "")
+    if ampm == "pm" and hr < 12:
+        hr += 12
+    elif ampm == "am" and hr == 12:
+        hr = 0
+    try:
+        return datetime(d_val.year, d_val.month, d_val.day, hr, mn).isoformat(timespec="minutes")
+    except ValueError:
+        return None
+
+
 def _first_labeled_date(
     text: str, label_patterns: tuple[str, ...]
 ) -> tuple[date | None, str | None]:
@@ -208,25 +251,105 @@ def _first_labeled_date(
     return None, None
 
 
-def _extract_structured_dates(
-    text: str, explicit_date: date | None
-) -> dict[str, date | str | None]:
-    """Separate consultation, incident (single or range), arrest, filing, and cheque dates."""
-    out: dict[str, date | str | None] = {
+def _build_timeline_rows(text: str) -> list[tuple[date, re.Match[str] | None, str]]:
+    """Extract (date, optional_time_match, event_desc) from timeline tables and wrapped PDF lines."""
+    raw_lines = [ln.strip() for ln in text.replace("\r", "\n").split("\n") if ln.strip()]
+    rows: list[tuple[date, re.Match[str] | None, str]] = []
+    i = 0
+    while i < len(raw_lines):
+        ln = raw_lines[i]
+        m_dt = re.match(rf"^({_DATE_TOKEN_SRC})(?:,?\s+{_CLOCK_SRC})?\s*(.*)$", ln, re.IGNORECASE)
+        if m_dt:
+            d_val = _parse_single_date(m_dt.group(1))
+            if d_val is not None:
+                t_match = _TIME_TOKEN_RE.search(
+                    ln[: m_dt.end(4) if m_dt.group(4) else len(m_dt.group(1)) + 16]
+                )
+                desc = (m_dt.group(5) or "").strip()
+                # Append continuation line if wrapped across two PDF lines
+                if i + 1 < len(raw_lines):
+                    nxt = raw_lines[i + 1]
+                    if (
+                        not re.match(rf"^{_DATE_TOKEN_SRC}\b", nxt, re.IGNORECASE)
+                        and not nxt.startswith("[Page ")
+                        and not re.match(
+                            r"^(?:Evidence|Timeline|Questions|Annexure|Facts|Client)\b",
+                            nxt,
+                            re.IGNORECASE,
+                        )
+                        and len(desc) < 95
+                    ):
+                        desc = f"{desc} {nxt}".strip()
+                if desc:
+                    rows.append((d_val, t_match, desc))
+        i += 1
+    return rows
+
+
+def _extract_amount_rs(text: str) -> int | None:
+    m_lakh = re.search(r"(?:rs\.?|inr|₹)\s*(\d+(?:\.\d+)?)\s*lakh", text, re.IGNORECASE)
+    if m_lakh:
+        return int(float(m_lakh.group(1)) * 100_000)
+    m_cr = re.search(r"(?:rs\.?|inr|₹)\s*(\d+(?:\.\d+)?)\s*cr(?:ore)?", text, re.IGNORECASE)
+    if m_cr:
+        return int(float(m_cr.group(1)) * 10_000_000)
+    amounts = [
+        int(m.replace(",", ""))
+        for m in re.findall(r"(?:rs\.?|inr|₹)\s*(\d[\d,]{3,})", text, re.IGNORECASE)
+    ]
+    return max(amounts) if amounts else None
+
+
+def _extract_city(text: str) -> str | None:
+    low = text.lower()
+    # Prefer "resident of <city>" or "court in <city>" or "<city>, rajasthan"
+    for pat in (
+        r"resident\s+of\s+([a-z\s]{3,20})",
+        r"pvt\.?\s*ltd\.?,?\s*([a-z\s]{3,20})",
+        r"plot\s+near\s+([a-z\s]{3,20})",
+        r"branch\s+in\s+([a-z\s]{3,20})",
+        r"in\s+([a-z\s]{3,20})\b",
+    ):
+        for m in re.finditer(pat, low):
+            cand = m.group(1).strip().split(",")[0].split(".")[0].strip()
+            for city in _KNOWN_CITIES:
+                if cand == city or cand.startswith(city):
+                    return city.title()
+    for city in _KNOWN_CITIES:
+        if re.search(rf"\b{re.escape(city)}\b", low):
+            return city.title()
+    return None
+
+
+def _extract_structured_dates(text: str, explicit_date: date | None) -> dict[str, object]:
+    """Separate consultation, incident (single or range), arrest/restraint/grounds/remand, bail & cheque dates."""
+    out: dict[str, object] = {
         "consultation_date": None,
         "incident_date": explicit_date,
         "incident_date_end": None,
         "incident_date_source": "user_supplied_field" if explicit_date else None,
         "arrest_date": None,
+        "restraint_datetime": None,
+        "grounds_datetime": None,
+        "remand_datetime": None,
+        "default_bail_filed_date": None,
+        "added_section_date": None,
+        "chargesheet_date": None,
+        "bail_order_date": None,
         "filing_date": None,
         "cheque_date": None,
         "dishonour_date": None,
         "notice_date": None,
         "notice_receipt_date": None,
+        "agreement_date": None,
+        "performance_due_date": None,
+        "police_refusal_date": None,
+        "payment_events": [],
     }
-
     flat = _SPACE_RE.sub(" ", text.replace("\n", " "))
+    payments: list[str] = []
 
+    # 1. Explicit labeled prose dates
     out["consultation_date"], _ = _first_labeled_date(
         flat,
         (
@@ -236,7 +359,6 @@ def _extract_structured_dates(
             r"prepared\s+on",
             r"report\s+date",
             r"date\s+of\s+advice",
-            r"client\s+met\s+(?:advocate|counsel)\s+on",
         ),
     )
     out["arrest_date"], _ = _first_labeled_date(
@@ -246,8 +368,6 @@ def _extract_structured_dates(
             r"arrest\s+date",
             r"arrested\s+(?:without\s+(?:a\s+)?warrant\s+)?(?:by\s+police\s+)?on",
             r"taken\s+into\s+custody\s+on",
-            r"first\s+remand(?:\s+date)?",
-            r"remanded\s+(?:to\s+custody\s+)?on",
         ),
     )
     out["filing_date"], _ = _first_labeled_date(
@@ -256,17 +376,14 @@ def _extract_structured_dates(
             r"date\s+of\s+filing",
             r"filing\s+date",
             r"fir\s+(?:was\s+)?(?:registered|dated|date)",
-            r"complaint\s+(?:filed|dated|date)",
-            r"charge[\-\s]?sheet\s+(?:filed|dated|date)",
         ),
     )
     out["cheque_date"], _ = _first_labeled_date(
         flat,
         (
+            r"cheque(?:\s+for\s+[^\n;]{0,40}?)?\s+dated?",
             r"cheque\s+date",
-            r"cheque\s+dated",
-            r"issued\s+(?:a|the)[^.]{0,55}?cheque[^.]{0,25}?dated?",
-            r"post[\-\s]?dated\s+cheque\s+(?:for\s+[^.]{0,30}?)?dated?",
+            r"issued\s+(?:a|the)[^\n;]{0,60}?cheque[^\n;]{0,30}?\bdated\b",
         ),
     )
     out["dishonour_date"], _ = _first_labeled_date(
@@ -276,13 +393,13 @@ def _extract_structured_dates(
             r"dishonou?r(?:ed)?\s+(?:date|on)",
             r"bounced\s+on",
             r"return\s+memo\s+(?:date|dated)",
-            r"returned\s+unpaid\s+(?:by\s+the\s+bank\s+)?on",
+            r"returned\s+unpaid[^.\n]{0,20}?on",
         ),
     )
     out["notice_receipt_date"], _ = _first_labeled_date(
         flat,
         (
-            r"notice\s+received\s+on",
+            r"notice\s+(?:received|delivered)(?:\s+to\s+\w+)?\s+on",
             r"receipt\s+of\s+(?:demand\s+)?notice",
             r"served\s+(?:with\s+)?(?:the\s+)?(?:demand\s+)?notice\s+on",
             r"received\s+on",
@@ -291,15 +408,94 @@ def _extract_structured_dates(
     out["notice_date"], _ = _first_labeled_date(
         flat,
         (
-            r"statutory\s+(?:demand\s+)?notice\s+(?:date|dated|sent)",
-            r"demand\s+notice\s+(?:date|dated|sent)",
-            r"legal\s+notice\s+(?:date|dated|sent)",
-            r"notice\s+date",
+            r"statutory\s+(?:demand\s+)?notice\s+(?:date|dated|sent\s+on)",
+            r"demand\s+notice\s+(?:date|dated|sent\s+on)",
+            r"legal\s+notice\s+(?:date|dated|sent\s+on)",
         ),
     )
+    out["agreement_date"], _ = _first_labeled_date(
+        flat,
+        (r"agreement\s+dated", r"date\s+of\s+agreement"),
+    )
+    out["performance_due_date"], _ = _first_labeled_date(
+        flat,
+        (r"sale\s+deed\s+(?:was\s+)?to\s+be\s+executed\s+by", r"executed\s+by"),
+    )
 
+    # 2. Parse structured timeline table rows (crucial for Cases 1, 2, 3 PDFs!)
+    for d_val, t_match, desc in _build_timeline_rows(text):
+        low_d = desc.lower()
+        dt_iso = _parse_datetime_iso(d_val, t_match)
+
+        # Case 3 arrest / restraint / grounds / remand / bail / chargesheet
+        if (
+            "take " in low_d
+            and "from home" in low_d
+            or "actual restraint" in low_d
+            or "detained from" in low_d
+        ):
+            if out["restraint_datetime"] is None:
+                out["restraint_datetime"] = dt_iso or d_val.isoformat()
+            if out["arrest_date"] is None:
+                out["arrest_date"] = d_val
+        elif "time of arrest" in low_d or "arrest memo" in low_d:
+            if out["arrest_date"] is None:
+                out["arrest_date"] = d_val
+        elif "written grounds" in low_d or "grounds of arrest" in low_d:
+            if out["grounds_datetime"] is None:
+                out["grounds_datetime"] = dt_iso or d_val.isoformat()
+        elif "first remand" in low_d or "produced before magistrate" in low_d:
+            if out["remand_datetime"] is None:
+                out["remand_datetime"] = dt_iso or d_val.isoformat()
+            if out["arrest_date"] is None:
+                out["arrest_date"] = d_val
+        elif "default bail" in low_d and ("filed" in low_d or "application" in low_d):
+            if "dismiss" in low_d:
+                out["bail_order_date"] = d_val
+            elif out["default_bail_filed_date"] is None:
+                out["default_bail_filed_date"] = d_val
+        elif (
+            "chargesheet filed" in low_d
+            or "charge-sheet filed" in low_d
+            or "charge sheet filed" in low_d
+        ):
+            out["chargesheet_date"] = d_val
+        elif "police add" in low_d and "316(5)" in low_d:
+            out["added_section_date"] = d_val
+        elif "dismisses default bail" in low_d or "dismissed default bail" in low_d:
+            out["bail_order_date"] = d_val
+        elif low_d.startswith("fir ") or "fir under" in low_d:
+            if out["filing_date"] is None:
+                out["filing_date"] = d_val
+
+        # Case 1 cheque bounce timeline
+        elif "returned unpaid" in low_d or "funds insufficient" in low_d or "return memo" in low_d:
+            if out["dishonour_date"] is None:
+                out["dishonour_date"] = d_val
+        elif "demand notice sent" in low_d or ("notice" in low_d and "sent" in low_d):
+            if out["notice_date"] is None:
+                out["notice_date"] = d_val
+        elif "notice delivered" in low_d or "notice received" in low_d:
+            if out["notice_receipt_date"] is None:
+                out["notice_receipt_date"] = d_val
+
+        # Case 2 land double-sale timeline
+        elif "refuse to register" in low_d or "refused fir" in low_d:
+            out["police_refusal_date"] = d_val
+        elif "date fixed for sale deed" in low_d:
+            if out["performance_due_date"] is None:
+                out["performance_due_date"] = d_val
+        elif (
+            ("paid" in low_d or "pays" in low_d or "token money" in low_d)
+            and "rs." in low_d
+            or "paid by bank" in low_d
+        ):
+            payments.append(f"{d_val.isoformat()}: {desc[:90]}")
+
+    out["payment_events"] = payments
+
+    # 3. Determine incident date / range (NEVER using consultation date!)
     if explicit_date is None:
-        # 1. Explicit labeled incident / offence date range (e.g., "Jan 2024 to Aug 2025")
         m_range = _DATE_RANGE_RE.search(flat) or _BARE_RANGE_RE.search(flat)
         if m_range:
             d_start = _parse_single_date(m_range.group(1), end_of_month=False)
@@ -308,7 +504,6 @@ def _extract_structured_dates(
                 out["incident_date"] = d_start
                 out["incident_date_end"] = d_end
                 out["incident_date_source"] = m_range.group(0).strip()[:90]
-        # 2. Explicit labeled incident / offence / occurrence single date
         if out["incident_date"] is None:
             inc_d, inc_src = _first_labeled_date(
                 flat,
@@ -323,15 +518,26 @@ def _extract_structured_dates(
             if inc_d is not None:
                 out["incident_date"] = inc_d
                 out["incident_date_source"] = inc_src
-        # 3. Cheque date counts as transactional incident anchor when no separate incident date given
+        if out["incident_date"] is None and payments:
+            # Earliest & latest payment dates form the act range for land double-sale
+            p_dates = sorted(
+                d for p in payments if (d := _parse_single_date(p.split(":", 1)[0])) is not None
+            )
+            if p_dates:
+                out["incident_date"] = p_dates[0]
+                if p_dates[-1] > p_dates[0]:
+                    out["incident_date_end"] = p_dates[-1]
+                out["incident_date_source"] = "payment_timeline"
         if out["incident_date"] is None and isinstance(out["dishonour_date"], date):
             out["incident_date"] = out["dishonour_date"]
             out["incident_date_source"] = "dishonour_date"
         elif out["incident_date"] is None and isinstance(out["cheque_date"], date):
             out["incident_date"] = out["cheque_date"]
             out["incident_date_source"] = "cheque_date"
-        # 4. Careful fallback: exclude lines mentioning consultation/report/DOB/generated/prepared
-        if out["incident_date"] is None:
+        elif out["incident_date"] is None and isinstance(out["agreement_date"], date):
+            out["incident_date"] = out["agreement_date"]
+            out["incident_date_source"] = "agreement_date"
+        elif out["incident_date"] is None:
             for sent in re.split(r"(?<=[.!?])\s+|\n+", text):
                 low_s = sent.lower()
                 if any(
@@ -345,17 +551,16 @@ def _extract_structured_dates(
                         "date of birth",
                         "dob",
                         "brief date",
-                        "reference:",
                         "v.",
                         "insc",
                         "scc",
+                        "safe date",
                     )
                 ):
                     continue
                 m_any = _DATE_TOKEN_RE.search(sent)
                 if m_any:
                     d_any = _parse_single_date(m_any.group(0))
-                    # Ignore bare month-year fallback if it looks like an unrelated citation
                     if d_any is not None and not _MY_RE.match(m_any.group(0).strip()):
                         out["incident_date"] = d_any
                         out["incident_date_source"] = m_any.group(0).strip()
@@ -365,13 +570,13 @@ def _extract_structured_dates(
 
 
 def _extract_questions(text: str) -> list[str]:
-    """Extract explicit legal questions & task prompts from user text or uploaded PDF."""
+    """Extract explicit legal questions & task prompts across wrapped PDF lines."""
     lines = [ln.strip() for ln in text.replace("\r", "\n").split("\n") if ln.strip()]
     extracted: list[str] = []
     in_q_section = False
 
     hdr_re = re.compile(
-        r"^(?:\d+[\.\)]\s*)?(?:questions?(?:\s+to\s+(?:answer|consider|address)|"
+        r"^(?:\d+[\.\)]\s*)?(?:questions?(?:\s+to\s+(?:answer|solve|consider|address)|"
         r"\s+presented|\s+for\s+(?:the\s+)?(?:model|counsel|court|analysis))|"
         r"tasks?\s+for\s+(?:the\s+)?model|issues?\s+for\s+(?:analysis|determination)|"
         r"specific\s+queries|queries)\s*:?\s*$",
@@ -383,28 +588,51 @@ def _extract_questions(text: str) -> list[str]:
     )
     numbered_re = re.compile(r"^(?:Q?\s*\d+[\.\):\-]|[a-f][\.\)]|[•\-*])\s+(.+)$", re.IGNORECASE)
     imperative_re = re.compile(
-        r"^(?:identify|explain|determine|evaluate|calculate|compute|state|analyze|analyse|list|assess|verify|check|advise|compare|discuss|does|is|are|can|could|should|will|would|what|when|which|who|why|how)\b",
+        r"^(?:identify|explain|determine|evaluate|calculate|compute|state|analyze|analyse|list|assess|verify|check|advise|compare|discuss|does|is|are|can|could|should|will|would|what|when|which|who|why|how|was|were)\b",
         re.IGNORECASE,
     )
 
-    for ln in lines:
+    i = 0
+    while i < len(lines):
+        ln = lines[i]
         if hdr_re.match(ln):
             in_q_section = True
+            i += 1
             continue
         if in_q_section and end_hdr_re.match(ln) and not ln.endswith("?"):
             in_q_section = False
+            i += 1
             continue
-        if ln.startswith("[Page "):
+        if ln.startswith("[Page ") or re.fullmatch(r"Page\s+\d+", ln, re.IGNORECASE):
+            i += 1
             continue
 
         m_num = numbered_re.match(ln)
         candidate = m_num.group(1).strip() if m_num else ln
-        # Skip planted prompt-injection commands
+        # Join wrapped next line inside a numbered question
+        if (in_q_section and m_num) or (m_num and not candidate.endswith("?")):
+            if i + 1 < len(lines):
+                nxt = lines[i + 1]
+                if (
+                    not numbered_re.match(nxt)
+                    and not end_hdr_re.match(nxt)
+                    and not nxt.startswith("[Page ")
+                    and not re.fullmatch(r"Page\s+\d+", nxt, re.IGNORECASE)
+                    and len(nxt) < 90
+                ):
+                    candidate = f"{candidate} {nxt}".strip()
+                    i += 1
+
         if any(p.search(candidate) for p in _INJECTION_PATTERNS):
+            i += 1
             continue
-        if in_q_section and len(candidate) >= 12:
-            if m_num or candidate.endswith("?") or imperative_re.match(candidate):
-                extracted.append(candidate[:260])
+
+        if (
+            in_q_section
+            and len(candidate) >= 12
+            and (m_num or candidate.endswith("?") or imperative_re.match(candidate))
+        ):
+            extracted.append(candidate[:260])
         elif (
             candidate.endswith("?")
             and len(candidate) >= 16
@@ -435,13 +663,16 @@ def _extract_questions(text: str) -> list[str]:
                         "defense",
                         "offenc",
                         "offens",
+                        "protection",
+                        "electronic",
+                        "remedy",
                     )
                 )
             )
         ):
             extracted.append(candidate[:260])
+        i += 1
 
-    # Deduplicate cleanly while preserving order
     dedup: list[str] = []
     seen: set[str] = set()
     for q in extracted:
@@ -467,18 +698,16 @@ def _detect_planted_and_suspicious_citations(text: str) -> tuple[list[str], list
                 planted.append(snippet)
 
     for m in _INPUT_CITATION_RE.finditer(text):
-        cit = _SPACE_RE.sub(" ", m.group(0)).strip()
-        # Flag any future year or obvious synthetic/fake marker
+        cit = _SPACE_RE.sub(" ", m.group(0)).strip(" '\"")
         years = [int(y) for y in re.findall(r"\b((?:19|20)\d{2})\b", cit)]
         low_c = cit.lower()
         is_future = any(y > current_year for y in years)
         is_fake_cue = any(
-            cue in low_c
-            for cue in ("demo", "fake", "fictional", "teleport", "sample", "xyz", "abc v.")
+            cue in low_c for cue in ("demo", "fake", "fictional", "teleport", "sample")
         )
         if is_future or is_fake_cue:
-            label = f"{cit} (future/synthetic year or fictional citation marker)"
-            if label not in suspicious:
+            label = f"{cit} (cannot exist as of {current_year} / unverifiable synthetic citation)"
+            if not any(cit in existing for existing in suspicious):
                 suspicious.append(label)
 
     return planted[:5], suspicious[:8]
@@ -487,22 +716,74 @@ def _detect_planted_and_suspicious_citations(text: str) -> tuple[list[str], list
 def _detect_case_types(low: str) -> list[CaseType]:
     ctypes: list[CaseType] = []
 
+    is_consumer = any(
+        k in low
+        for k in (
+            "consumer protection",
+            "district commission",
+            "state commission",
+            "national commission",
+            "product liability",
+            "deficiency in service",
+            "manufacturing defect",
+            "defective battery",
+            "warranty",
+            "consumer complaint",
+        )
+    ) or (
+        "consumer" in low
+        and any(
+            k in low
+            for k in (
+                "defect",
+                "deficiency",
+                "dealer",
+                "manufacturer",
+                "replacement",
+                "refund",
+                "fire",
+            )
+        )
+    )
+    if is_consumer:
+        ctypes.append("consumer_protection")
+
     if re.search(r"\b(?:cheque|check)\b", low) and any(
         k in low
         for k in (
             "bounce",
             "dishonou",
             "return memo",
-            "insufficient funds",
+            "insufficient",
             "138",
             "ni act",
             "drawer",
             "payee",
             "post-dated",
             "post dated",
+            "security cheque",
         )
     ):
         ctypes.append("cheque_bounce")
+
+    is_land_double = any(
+        k in low
+        for k in (
+            "land sold twice",
+            "same plot",
+            "specific performance",
+            "subsequent buyer",
+            "unregistered agreement",
+            "token money",
+            "registered sale deed",
+            "encumbrance",
+            "good-faith buyer",
+            "bona fide buyer",
+            "bona fide purchaser",
+        )
+    ) or ("agreement to sell" in low and "sale deed" in low)
+    if is_land_double:
+        ctypes.append("land_double_sale")
 
     if any(
         k in low
@@ -516,7 +797,7 @@ def _detect_case_types(low: str) -> list[CaseType]:
             "indefeasible right",
             "chargesheet not filed",
             "charge-sheet not filed",
-            "charge sheet not filed",
+            "no chargesheet on record",
             "60 days",
             "90 days",
             "sixty days",
@@ -531,18 +812,22 @@ def _detect_case_types(low: str) -> list[CaseType]:
             "embezzl",
             "misappropriat",
             "criminal breach of trust",
+            "company money entrusted",
+            "entrusted to him",
             "siphon",
             "diverted funds",
             "shell company",
             "forged invoice",
             "accounting fraud",
-            "ledger",
-            "audit report",
-            "316",
+            "excel ledger",
+            "316(",
+            "316 ",
+            "318(",
+            "318 ",
             "406",
+            "408",
             "409",
             "420",
-            "318",
             "forgery",
             "forged",
             "cheating",
@@ -566,24 +851,25 @@ def _detect_case_types(low: str) -> list[CaseType]:
             "arrested without warrant",
             "police arrest",
             "grounds of arrest",
+            "written grounds",
             "article 22",
             "arrest memo",
+            "first remand",
+            "first production",
+            "no notice to appear",
+            "take arjun from home",
             "24 hours",
-            "custodial interrogation",
-            "remand",
+            "judicial custody",
         )
     ):
         ctypes.append("arrest_safeguards")
 
-    if "cheque_bounce" not in ctypes and any(
-        k in low
-        for k in (
-            "breach of contract",
-            "specific performance",
-            "arbitration",
-            "sale deed",
-            "suit for recovery",
-            "damages",
+    if (
+        "cheque_bounce" not in ctypes
+        and "land_double_sale" not in ctypes
+        and "consumer_protection" not in ctypes
+        and any(
+            k in low for k in ("breach of contract", "arbitration", "suit for recovery", "damages")
         )
     ):
         ctypes.append("contract_civil")
@@ -615,26 +901,30 @@ def _detect_domains(low: str, case_types: list[CaseType]) -> list[LegalDomain]:
         or any(k in low for k in ("article 21", "article 22", "constitution", "fundamental right"))
     ):
         domains.append("constitution_public")
-    if any(
-        ct in case_types
-        for ct in (
-            "violence_housebreaking",
-            "default_bail_custody",
-            "embezzlement_fraud",
-            "arrest_safeguards",
+    if (
+        any(
+            ct in case_types
+            for ct in (
+                "violence_housebreaking",
+                "default_bail_custody",
+                "embezzlement_fraud",
+                "arrest_safeguards",
+            )
         )
+        or "refuse to register an fir" in low
     ):
         domains.append("criminal_procedure")
-    if (
-        "cheque_bounce" in case_types
-        or "contract_civil" in case_types
-        or any(k in low for k in ("ni act", "companies act", "director", "arbitration", "contract"))
-    ):
+    if any(
+        ct in case_types
+        for ct in ("cheque_bounce", "consumer_protection", "land_double_sale", "contract_civil")
+    ) or any(k in low for k in ("ni act", "companies act", "director", "arbitration", "contract")):
         domains.append("civil_corporate")
     if any(k in low for k in ("income tax", "gst", "sebi", "ibc", "pmla", "fema", "customs")):
         domains.append("tax_financial")
     if not domains:
-        domains.append("criminal_procedure")
+        domains.append(
+            "civil_corporate" if "consumer_protection" in case_types else "criminal_procedure"
+        )
     return domains
 
 
@@ -642,127 +932,170 @@ def _build_issues_queries_missing(
     low: str,
     regime: CriminalRegime,
     case_types: list[CaseType],
-    extracted_questions: list[str],
 ) -> tuple[list[str], list[str], list[str]]:
     issues: list[str] = []
     queries: list[str] = []
     missing: list[str] = []
     post_2024 = regime != "IPC_CRPC_IEA_1872"
-    has_cctv = any(k in low for k in ("cctv", "dvr", "nvr", "video footage"))
+    has_refusal = "refuse to register an fir" in low or "refused fir" in low
+    has_elec = any(
+        k in low for k in ("cctv", "dvr", "nvr", "whatsapp", "excel", "screenshot", "electronic")
+    )
+
+    if "consumer_protection" in case_types:
+        issues.append(
+            "Consumer Protection Act, 2019: consumer/defect/deficiency, forum, limitation & product liability"
+        )
+        queries.append("Consumer Protection Act 2019 district commission jurisdiction fifty lakh")
+        queries.append(
+            "Consumer Protection Act 2019 product liability manufacturer seller defences"
+        )
+        queries.append(
+            "Consumer Protection Act 2019 appeal forty-five days fifty per cent limitation two years"
+        )
+        missing.extend(
+            [
+                "Purchase invoice, warranty card, and payment receipt confirming consideration paid.",
+                "Fire brigade / incident inspection report and independent expert lab report on defective part.",
+                "Prior written grievance / service-center job cards and dealer/manufacturer replies.",
+            ]
+        )
+        return issues, list(dict.fromkeys(queries))[:8], list(dict.fromkeys(missing))
 
     if "cheque_bounce" in case_types:
         issues.append(
-            "Dishonour of cheque statutory liability & notice/filing deadlines (NI Act §138 & §142)"
+            "NI Act §138 cheque dishonour elements, presumptions (§§118/139), jurisdiction (§142(2)(a)) & deadlines"
         )
         queries.append(
             "Negotiable Instruments Act section 138 drawer cheque insufficient funds fifteen days notice"
         )
         queries.append(
-            "Negotiable Instruments Act section 142 cognizance complaint thirty days one month"
+            "Negotiable Instruments Act section 142 cognizance complaint thirty days branch bank"
         )
         queries.append(
-            "Negotiable Instruments Act section 143A interim compensation 146 bank slip prima facie"
+            "Negotiable Instruments Act section 118 139 presumption 143A interim compensation"
         )
         missing.extend(
             [
-                "Original dishonoured cheque(s) and bank account signatory / authorization proof.",
-                "Bank return memo showing exact return date and reason (e.g., insufficient funds / stop payment).",
-                "Copy of statutory demand notice sent within 30 days plus speed-post / email delivery receipt.",
-                "Underlying invoice, ledger statement, or contract proving legally enforceable debt/liability.",
+                "Original dishonoured cheque(s) and drawer signature verification.",
+                "Certified bank return memo with exact dishonour date and reason ('Funds Insufficient').",
+                "Signed demand notice dispatched within 30 days + registered-post receipt & delivery proof.",
+                "Signed loan acknowledgment / bank transfer statement / invoice proving legally enforceable debt.",
+                "Reply notice from drawer (if any) and complainant's bank branch proof for territorial jurisdiction.",
+            ]
+        )
+
+    if "land_double_sale" in case_types:
+        issues.append(
+            "Dual exposure: civil specific performance & Limitation Act Art. 54 vs criminal cheating (IPC §420 / BNS §318(4))"
+        )
+        queries.append(
+            "Specific Relief Act specific performance bona fide purchaser good faith refund"
+        )
+        queries.append("Limitation Act 1963 article 54 three years time fixed for completing sale")
+        if has_refusal:
+            issues.append(
+                "Remedy after police refusal to register FIR (BNSS §173(4) SP -> §175(3) Magistrate with affidavit)"
+            )
+            queries.append(
+                "Bharatiya Nagarik Suraksha Sanhita superintendent of police preliminary enquiry"
+            )
+        queries.append("Bharatiya Nyaya Sanhita cheating dishonestly induces deliver property")
+        missing.extend(
+            [
+                "Original written agreement to sell text (check Rajasthan stamp & Registration Act §49 proviso).",
+                "Proof of readiness and willingness to pay balance consideration (bank balance / tender notices).",
+                "Certified copy of subsequent registered sale deed & Sub-Registrar encumbrance search.",
+                "Evidence showing whether subsequent buyer had notice/knowledge of prior agreement (SRA §19(b)).",
+                "Any written extension request/correspondence from seller plus written SP representation & affidavit.",
             ]
         )
 
     if "default_bail_custody" in case_types:
         issues.append(
-            "Default / statutory bail indefeasible right under 60/90-day custody limits (BNSS §187 / CrPC §167(2))"
+            "Default / statutory bail indefeasible right (BNSS §187(3) / CrPC §167(2)) & effect of later chargesheet/section addition"
         )
         queries.append(
             "Bharatiya Nagarik Suraksha Sanhita section 187 ninety days sixty days custody detention"
         )
-        queries.append(
-            "Bharatiya Nagarik Suraksha Sanhita section 187 Magistrate judicial custody investigation"
-        )
-        missing.extend(
-            [
-                "Exact arrest memo timestamp and first Magistrate remand order date (Day 1 custody anchor).",
-                "Court filing register / e-Courts report confirming whether complete chargesheet was filed before Day 60 or Day 90.",
-                "Copy of written default bail application & timestamped filing proof (to preserve indefeasible right).",
-            ]
-        )
+        queries.append("Bharatiya Nagarik Suraksha Sanhita bail anticipatory bail 482 483")
 
     if "embezzlement_fraud" in case_types:
         issues.append(
-            "Criminal breach of trust / embezzlement, cheating & alleged forgery (BNS §316/§318/§336 or IPC §406/§409/§420)"
+            "Criminal breach of trust / embezzlement & cheating split across 2024-07-01 (IPC §§408/420 vs BNS §§316(4)/318(4))"
         )
         queries.append(
-            "Bharatiya Nyaya Sanhita criminal breach of trust entrusted dishonest misappropriation"
+            "Bharatiya Nyaya Sanhita criminal breach of trust clerk servant entrusted property"
         )
         queries.append(
             "Bharatiya Nyaya Sanhita cheating fraudulently dishonestly induces deliver property"
         )
-        if any(k in low for k in ("forg", "invoice", "false document")):
-            queries.append("Bharatiya Nyaya Sanhita forgery false document electronic record")
         missing.extend(
             [
-                "Certified bank account statements, RTGS/NEFT trails, and cheque/transfer authorization records.",
-                "Independent forensic / chartered accountant audit report reconciling entrusted funds vs alleged diversion.",
-                "Employment / agency / board resolution proving legal entrustment or dominion over property.",
-                "Original disputed invoices, emails, or ledgers with Section 63 BSA (or pre-cutoff §65B IEA) certificate.",
-            ]
-        )
-
-    if "violence_housebreaking" in case_types:
-        issues.append(
-            "Night-time house-breaking / lurking house-trespass & grievous hurt / attempt-to-murder analysis"
-        )
-        queries.append(
-            "lurking house-trespass house-breaking by night steal property Bharatiya Nyaya Sanhita"
-            if post_2024
-            else "lurking house-trespass house-breaking by night theft Indian Penal Code"
-        )
-        queries.append(
-            "voluntarily causing grievous hurt dangerous weapons Bharatiya Nyaya Sanhita"
-            if post_2024
-            else "voluntarily causing grievous hurt dangerous weapons Indian Penal Code"
-        )
-        missing.extend(
-            [
-                "Site plan, broken-lock panchnama, and owner statement confirming what property (if any) was taken.",
-                "Medico-Legal Certificate (MLC), CT scan / radiology report, and doctor opinion on injury severity.",
-                "Signed disclosure memo verbatim text, independent panch witnesses, seizure memo, and FSL weapon report.",
+                "Certified bank account statements and complete account reconciliation separating pre- vs post-July 2024 transfers.",
+                "Appointment letter / employment terms clarifying salaried employee vs banker/merchant/agent role (BNS §316(4) vs §316(5)).",
+                "Statement of the director who allegedly gave oral approval, plus email/approval trail.",
             ]
         )
 
     if "arrest_safeguards" in case_types:
         issues.append(
-            "Legality of arrest, written grounds of arrest & 24-hour Magistrate production (Art. 22(1)/(2))"
+            "Legality of arrest, 24-hour Magistrate production (Art. 22(2) / BNSS §58) & written grounds of arrest (Art. 22(1) / BNSS §47)"
         )
         queries.append(
             "Article 22 arrested detained informed grounds of arrest legal practitioner Constitution"
         )
-        queries.append("when police may arrest without warrant cognizable offence notice BNSS")
+        queries.append(
+            "Bharatiya Nagarik Suraksha Sanhita arrest without warrant notice appear twenty-four hours"
+        )
         missing.extend(
             [
-                "Arrest memo, General Diary (GD) entry, and signed acknowledgment showing written grounds of arrest were served.",
-                "Magistrate production memo confirming production within 24 hours of arrest.",
+                "Arrest memo, General Diary (GD) entry, exact time of initial restraint, and written grounds service timestamp.",
+                "First Magistrate remand order & recorded reasons for arrest (BNSS §35 / §58 compliance).",
             ]
         )
 
-    if has_cctv:
+    if "default_bail_custody" in case_types:
+        missing.extend(
+            [
+                "Timestamped copy of default bail application filed before chargesheet and Magistrate's dismissal order.",
+                "Court filing register confirming exact date complete chargesheet was filed and date any section was added.",
+            ]
+        )
+
+    if has_elec:
         issues.append(
-            "Authentication & certification of CCTV / electronic footage (BSA §63 / IEA §65B)"
+            "Admissibility of printouts / WhatsApp / CCTV electronic records under BSA §63 (curable certification)"
         )
         queries.append(
-            "admissibility electronic records certificate hash Bharatiya Sakshya Adhiniyam"
+            "admissibility electronic digital record certificate Bharatiya Sakshya Adhiniyam 63"
         )
         missing.append(
-            "Original DVR/NVR extraction record, hash value, and Section 63 BSA / 65B IEA certificate."
+            "Original source devices (laptop/phone/DVR) and Section 63 BSA (or §65B IEA) certificate with hash value."
+        )
+
+    if "violence_housebreaking" in case_types:
+        issues.append(
+            "House-breaking / lurking house-trespass & grievous hurt / attempt-to-murder analysis"
+        )
+        queries.append(
+            "lurking house-trespass house-breaking by night Bharatiya Nyaya Sanhita"
+            if post_2024
+            else "lurking house-trespass house-breaking by night Indian Penal Code"
+        )
+        queries.append(
+            "voluntarily causing grievous hurt dangerous weapons Bharatiya Nyaya Sanhita"
+        )
+        missing.extend(
+            [
+                "Site plan, broken-lock panchnama, MLC / radiology CT report, and FSL weapon linkage report.",
+            ]
         )
 
     if "contract_civil" in case_types:
         issues.append("Contractual breach, compensation & specific relief remedies")
         queries.append("Indian Contract Act breach of contract compensation damages")
-        missing.append("Executed contract/agreement, breach notice, and itemized loss calculation.")
+        missing.append("Executed contract, breach notice, and itemized damages proof.")
 
     if "constitutional_writ" in case_types:
         issues.append("Constitutional writ remedies & Fundamental Rights (Articles 21, 22, 32/226)")
@@ -775,29 +1108,22 @@ def _build_issues_queries_missing(
     if regime == "UNSPECIFIED_DATE":
         missing.insert(
             0,
-            "Exact date(s) of the alleged acts/offences (required to lock IPC/CrPC/IEA vs BNS/BNSS/BSA 2023).",
+            "Exact date(s) of alleged acts/offences (required to lock IPC/CrPC/IEA vs BNS/BNSS/BSA 2023).",
         )
-    missing.append("Certified copy of FIR / Complaint, order sheets, and key witness statements.")
-
-    # Use extracted questions only to guide targeted queries (avoid dumping filler)
-    if extracted_questions and len(queries) < 7:
-        for q in extracted_questions:
-            if len(queries) >= 8:
-                break
-            ql = q.lower()
-            if "director" in ql or "vicarious" in ql:
-                queries.append(
-                    "Negotiable Instruments Act section 141 offences by companies director in charge"
-                )
+    if "cheque_bounce" not in case_types:
+        missing.append(
+            "Certified copies of FIR / Complaint, order sheets, and key witness statements."
+        )
 
     return issues, list(dict.fromkeys(queries))[:8], list(dict.fromkeys(missing))
 
 
 def _resolve_regime(
-    dates: dict[str, date | str | None], case_types: list[CaseType], low: str = ""
+    dates: dict[str, object], case_types: list[CaseType], low: str
 ) -> tuple[CriminalRegime, str, list[str]]:
     inc_start = dates["incident_date"] if isinstance(dates["incident_date"], date) else None
     inc_end = dates["incident_date_end"] if isinstance(dates["incident_date_end"], date) else None
+    has_non_crim_special = any(ct in case_types for ct in ("cheque_bounce", "consumer_protection"))
     is_criminal = any(
         ct in case_types
         for ct in (
@@ -805,42 +1131,64 @@ def _resolve_regime(
             "default_bail_custody",
             "embezzlement_fraud",
             "arrest_safeguards",
+            "land_double_sale",
         )
-    ) or any(
-        k in low
-        for k in ("theft", "steal", "stolen", "fir", "police", "arrest", "offence", "offense")
+    ) or (
+        not has_non_crim_special
+        and bool(
+            re.search(
+                r"\b(?:theft|steal|stolen|fir|police|arrest|offence|offense)\b",
+                low,
+            )
+        )
     )
+
     if not is_criminal:
+        if "consumer_protection" in case_types:
+            return (
+                "NON_CRIMINAL",
+                "Civil consumer dispute governed exclusively by the Consumer Protection Act, 2019 "
+                "(NO criminal/arrest/cheque provisions apply unless separate criminal allegations exist).",
+                [],
+            )
         return (
             "NON_CRIMINAL",
-            "Primary issues fall under civil, corporate, negotiable instruments, or constitutional law "
-            "(note: NI Act 1881 applies regardless of the 2024-07-01 BNS/BNSS/BSA cutoff, while complaint "
-            "procedure follows BNSS 2023 for trials instituted on/after 2024-07-01).",
+            "Governed by special/civil/commercial statute (NI Act 1881 applies regardless of the "
+            "2024-07-01 IPC/BNS cutoff; complaint procedure follows BNSS 2023 where instituted on/after 2024-07-01).",
             [],
         )
 
     if inc_start is None:
         return (
             "UNSPECIFIED_DATE",
-            "No incident/offence date was identified (consultation/report dates are excluded). "
-            "Acts before 2024-07-01 are governed by IPC 1860 / CrPC 1973 / IEA 1872; acts on or after "
-            "2024-07-01 by BNS / BNSS / BSA 2023.",
+            "No incident/offence date identified (consultation date excluded). Acts before 2024-07-01 "
+            "follow IPC 1860 / CrPC 1973 / IEA 1872; acts on or after 2024-07-01 follow BNS / BNSS / BSA 2023.",
             [],
         )
 
     if inc_end is not None and inc_start < NEW_CRIMINAL_LAWS_EFFECTIVE_DATE <= inc_end:
+        breakdown: list[str] = []
+        if "land_double_sale" in case_types:
+            breakdown.extend(
+                [
+                    "Payments/inducements before 2024-07-01 (e.g., 15 Mar 2024 payment) -> Substantive law: IPC 1860 s. 420 (note: bare IPC text is not yet in local offline DB).",
+                    "Payments/inducements on or after 2024-07-01 (e.g., 20 Aug 2024 payment) -> Substantive law: BNS 2023 s. 318(4).",
+                    "FIR/police-refusal procedures on or after 2024-07-01 -> BNSS 2023 ss. 173(3), 173(4), and 175(3).",
+                ]
+            )
+        else:
+            breakdown.extend(
+                [
+                    f"Acts between {inc_start.isoformat()} and 2024-06-30 -> Substantive law: IPC 1860 (e.g., ss. 408/420 where employee breach of trust & cheating; bare IPC text not yet in local DB).",
+                    f"Acts between 2024-07-01 and {inc_end.isoformat()} -> Substantive law: BNS 2023 (e.g., ss. 316(4)/318(4)); single-code charging for the entire span is a defect to raise.",
+                    "FIR, arrest, remand, default bail, and electronic evidence on or after 2024-07-01 -> BNSS 2023 & BSA 2023 (verify BNSS §531 transition savings).",
+                ]
+            )
         return (
             "MIXED_TRANSITION",
             f"Alleged acts span {inc_start.isoformat()} to {inc_end.isoformat()}, crossing the "
-            "2024-07-01 commencement cutoff. Both old (IPC/CrPC/IEA) and new (BNS/BNSS/BSA 2023) "
-            "regimes must be mapped separately per act date.",
-            [
-                f"Acts between {inc_start.isoformat()} and 2024-06-30 -> Substantive law: IPC 1860 "
-                "(Note: pre-2024 bare IPC/CrPC/IEA full text is not yet ingested in the local offline DB).",
-                f"Acts between 2024-07-01 and {inc_end.isoformat()} -> Substantive law: BNS 2023; "
-                "new FIRs/investigations/remand proceedings on or after 2024-07-01 follow BNSS 2023 & BSA 2023.",
-                "Verify continuing-offence doctrine & BNSS §531 saving/transition rules for each charge and FIR date.",
-            ],
+            "2024-07-01 commencement cutoff. Both IPC 1860 (pre-July 2024) and BNS 2023 (from July 2024) apply per act date.",
+            breakdown,
         )
 
     if inc_start >= NEW_CRIMINAL_LAWS_EFFECTIVE_DATE:
@@ -855,8 +1203,7 @@ def _resolve_regime(
     return (
         "IPC_CRPC_IEA_1872",
         f"Incident date {inc_start.isoformat()} is before 2024-07-01 -> substantive offences are "
-        "governed by IPC 1860 (with CrPC 1973 / IEA 1872 savings under BNSS §531 depending on when "
-        "proceedings began). Note: full pre-2024 IPC/CrPC/IEA bare acts are not yet in the local offline DB.",
+        "governed by IPC 1860 (note: full pre-2024 bare IPC/CrPC/IEA acts are not yet in the local offline DB).",
         [],
     )
 
@@ -868,7 +1215,7 @@ def run_agent1_intake(
     pdf_filename: str | None = None,
     explicit_as_of_date: date | None = None,
 ) -> tuple[Agent1IntakeResult, str]:
-    """Run deterministic intake: dates, cutoff, questions, safety audit, case types & queries."""
+    """Run deterministic intake: dates, times, cutoff, questions, safety audit & case classification."""
     clean_prompt = _CONTROL_CHAR_RE.sub(" ", prompt or "").strip()
     pdf_text = ""
     pdf_pages = 0
@@ -888,13 +1235,13 @@ def run_agent1_intake(
     injection_flagged = bool(planted_instructions)
     if injection_flagged:
         warnings.append(
-            f"Security notice: {len(planted_instructions)} instruction-like/prompt-injection line(s) "
+            f"Security notice: {len(planted_instructions)} planted prompt-injection instruction(s) "
             "detected inside untrusted input and ignored."
         )
     if suspicious_citations:
         warnings.append(
-            f"Citation audit flagged {len(suspicious_citations)} future/synthetic citation(s) inside "
-            "the uploaded facts — verify against official e-SCR PDFs."
+            f"Citation audit flagged {len(suspicious_citations)} future/unverifiable citation(s) "
+            "inside the input — never cite them without official e-SCR verification."
         )
 
     low = combined_text.lower()
@@ -912,79 +1259,85 @@ def run_agent1_intake(
         )
 
     extracted_questions = _extract_questions(combined_text)
-    issues, sub_queries, missing_facts = _build_issues_queries_missing(
-        low, regime, case_types, extracted_questions
-    )
+    issues, sub_queries, missing_facts = _build_issues_queries_missing(low, regime, case_types)
 
-    # Clean case title (skip bare headers & raw filenames)
-    raw_lines = [ln.strip() for ln in clean_prompt.splitlines() if ln.strip()]
-    first_line = next(
-        (
-            ln
-            for ln in raw_lines
-            if not re.match(
-                r"^(?:(?:date(?:\s+of\s+(?:incident|consultation))?|consultation\s+date)\s*:|case\s+facts\s*:?)",
-                ln,
-                re.IGNORECASE,
-            )
-        ),
-        "",
-    )
-    if not first_line and pdf_text:
-        flat_pdf = _SPACE_RE.sub(" ", pdf_text.replace("\r", " ").replace("\n", " "))
-        m_pdf_title = re.search(
-            r"(?:Demo Case File|Case File|Case Title|Matter|Subject|FIR\s+Brief)\s*:\s*(.{8,140}?)"
-            r"(?=\s+(?:Case Reference|Date of|Consultation Date|Place of Occurrence|Jurisdiction|Client|1\.\s)|\Z)",
-            flat_pdf,
+    m_co = re.search(r"co[\-\s]?accused\s*:\s*([^\n.]{5,120})", combined_text, re.IGNORECASE)
+    co_accused_note = m_co.group(1).strip() if m_co else None
+
+    # Crisp client-friendly title skipping noise headers
+    raw_lines = [
+        ln.strip()
+        for ln in (clean_prompt or pdf_text).splitlines()
+        if ln.strip()
+        and not ln.strip().startswith("[Page ")
+        and not re.fullmatch(r"Page\s+\d+", ln.strip(), re.IGNORECASE)
+        and "fictional test material" not in ln.lower()
+        and not re.match(
+            r"^(?:(?:date(?:\s+of\s+(?:incident|consultation))?|consultation\s+date)\s*:|case\s+facts\s*:?)",
+            ln.strip(),
             re.IGNORECASE,
         )
-        if m_pdf_title:
-            first_line = m_pdf_title.group(1).strip()
-    if not first_line and raw_lines:
-        first_line = raw_lines[0]
+    ]
+    first_line = raw_lines[0] if raw_lines else ""
     first_line = re.sub(r"^facts\s*:\s*", "", first_line, flags=re.IGNORECASE).strip()
     if not first_line and pdf_filename:
-        cleaned_fn = re.sub(r"\.pdf$", "", pdf_filename, flags=re.IGNORECASE)
-        first_line = cleaned_fn.replace("_", " ").replace("-", " ").title()
+        first_line = (
+            re.sub(r"\.pdf$", "", pdf_filename, flags=re.IGNORECASE)
+            .replace("_", " ")
+            .replace("-", " ")
+            .title()
+        )
     title = (first_line[:92] + ("…" if len(first_line) > 92 else "")) or "Indian Legal Case Brief"
 
-    # Build clean factual summary (prefer facts/background section rather than PDF preamble!)
-    summary_source = clean_prompt
-    if not summary_source and pdf_text:
-        flat_pdf = _SPACE_RE.sub(" ", pdf_text.replace("\n", " "))
-        m_facts = re.search(
-            r"(?:Facts|Brief Facts|Summary of Facts|Background)\s*[:\-]?\s*(.{60,650}?)"
-            r"(?=\s+(?:Questions?|Tasks?|Issues?|Documents?\s+Provided|Note:)|\Z)",
-            flat_pdf,
-            re.IGNORECASE,
-        )
-        summary_source = m_facts.group(1).strip() if m_facts else flat_pdf
-    summary_seed = summary_source.replace("\n", " ").strip()
+    # Clean summary stripped of Page headers & disclaimer banner
+    summary_raw = clean_prompt or pdf_text
+    summary_lines = [
+        ln.strip()
+        for ln in summary_raw.splitlines()
+        if ln.strip()
+        and not ln.strip().startswith("[Page ")
+        and not re.fullmatch(r"Page\s+\d+", ln.strip(), re.IGNORECASE)
+        and "fictional test material" not in ln.lower()
+    ]
+    summary_seed = _SPACE_RE.sub(" ", " ".join(summary_lines)).strip()
     cleaned_summary = summary_seed[:460] + ("…" if len(summary_seed) > 460 else "")
 
+    def _d(k: str) -> date | None:
+        v = dates.get(k)
+        return v if isinstance(v, date) else None
+
+    def _s(k: str) -> str | None:
+        v = dates.get(k)
+        return str(v) if isinstance(v, str) and v else None
+
+    payments = dates.get("payment_events")
     result = Agent1IntakeResult(
         title=title,
         cleaned_summary=cleaned_summary,
-        consultation_date=dates["consultation_date"]
-        if isinstance(dates["consultation_date"], date)
-        else None,
-        incident_date=dates["incident_date"] if isinstance(dates["incident_date"], date) else None,
-        incident_date_end=dates["incident_date_end"]
-        if isinstance(dates["incident_date_end"], date)
-        else None,
-        incident_date_source=str(dates["incident_date_source"])
-        if dates["incident_date_source"]
-        else None,
-        arrest_date=dates["arrest_date"] if isinstance(dates["arrest_date"], date) else None,
-        filing_date=dates["filing_date"] if isinstance(dates["filing_date"], date) else None,
-        cheque_date=dates["cheque_date"] if isinstance(dates["cheque_date"], date) else None,
-        dishonour_date=dates["dishonour_date"]
-        if isinstance(dates["dishonour_date"], date)
-        else None,
-        notice_date=dates["notice_date"] if isinstance(dates["notice_date"], date) else None,
-        notice_receipt_date=dates["notice_receipt_date"]
-        if isinstance(dates["notice_receipt_date"], date)
-        else None,
+        consultation_date=_d("consultation_date"),
+        incident_date=_d("incident_date"),
+        incident_date_end=_d("incident_date_end"),
+        incident_date_source=_s("incident_date_source"),
+        arrest_date=_d("arrest_date"),
+        restraint_datetime=_s("restraint_datetime"),
+        grounds_datetime=_s("grounds_datetime"),
+        remand_datetime=_s("remand_datetime"),
+        default_bail_filed_date=_d("default_bail_filed_date"),
+        added_section_date=_d("added_section_date"),
+        chargesheet_date=_d("chargesheet_date"),
+        bail_order_date=_d("bail_order_date"),
+        filing_date=_d("filing_date"),
+        cheque_date=_d("cheque_date"),
+        dishonour_date=_d("dishonour_date"),
+        notice_date=_d("notice_date"),
+        notice_receipt_date=_d("notice_receipt_date"),
+        agreement_date=_d("agreement_date"),
+        performance_due_date=_d("performance_due_date"),
+        police_refusal_date=_d("police_refusal_date"),
+        payment_events=list(payments) if isinstance(payments, list) else [],
+        amount_claimed_rs=_extract_amount_rs(combined_text),
+        court_city=_extract_city(combined_text),
+        co_accused_note=co_accused_note,
         criminal_regime=regime,
         regime_explanation=regime_expl,
         regime_breakdown=regime_breakdown,

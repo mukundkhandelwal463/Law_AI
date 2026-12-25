@@ -2508,6 +2508,7 @@ export const FlowchartDiagramSchema = z.object({
 
 export const WorkflowAnalysisResponseSchema = z.object({
   run_id: z.string(),
+  session_id: z.string().nullable().optional(),
   intake: Agent1IntakeSchema,
   analysis: Agent2AnalysisSchema,
   flowcharts: z.array(FlowchartDiagramSchema),
