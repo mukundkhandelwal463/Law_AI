@@ -175,9 +175,7 @@ def is_substantive_judgment(text: str, min_chars: int) -> bool:
     if len(norm) < min_chars:
         return False
     head = norm[:500].lower()
-    if len(norm) < 2800 and any(pat in head for pat in SHORT_ORDER_NOISE_PATTERNS):
-        return False
-    return True
+    return not (len(norm) < 2800 and any(pat in head for pat in SHORT_ORDER_NOISE_PATTERNS))
 
 
 def tag_domains(text_lower: str) -> list[str]:
@@ -201,7 +199,36 @@ def chunk_text(text: str, size: int = 1200, overlap: int = 150) -> list[str]:
     return out
 
 
-def extract_pdf_bytes(raw: bytes, max_pages: int) -> str:
+def ascii_alpha_ratio(text: str) -> float:
+    sample = text[:6000]
+    alpha = [c for c in sample if c.isalpha()]
+    if not alpha:
+        return 0.0
+    ascii_a = sum(1 for c in alpha if "a" <= c.lower() <= "z")
+    return ascii_a / len(alpha)
+
+
+def is_truncated_txt(text: str) -> bool:
+    """Detect the 100,000-character extraction cap left by the legacy scraper."""
+    return 99_990 <= len(text) <= 100_010
+
+
+def act_base_key(stem: str) -> str:
+    s = re.sub(r"_part\d+_[0-9a-f]{6,12}$", "", stem, flags=re.IGNORECASE)
+    s = re.sub(r"_[0-9a-f]{6,12}$", "", s, flags=re.IGNORECASE)
+    return " ".join(s.replace("_", " ").lower().split())
+
+
+def is_english_act_text(text: str, min_ratio: float = 0.85) -> bool:
+    if len(text.strip()) < 150:
+        return False
+    if ascii_alpha_ratio(text) < min_ratio:
+        return False
+    words = re.findall(r"[A-Za-z]{2,}", text[:4000])
+    return len(words) >= 20
+
+
+def extract_pdf_bytes(raw: bytes, max_pages: int, require_english: bool = False) -> str:
     doc = pdfium.PdfDocument(io.BytesIO(raw))
     try:
         pages_n = min(len(doc), max_pages)
@@ -210,10 +237,18 @@ def extract_pdf_bytes(raw: bytes, max_pages: int) -> str:
             page = doc[pidx]
             tp = page.get_textpage()
             try:
-                parts.append(tp.get_text_range() or "")
+                txt_p = tp.get_text_range() or ""
             finally:
                 tp.close()
                 page.close()
+            if (
+                require_english
+                and pidx == 0
+                and len(txt_p.strip()) >= 80
+                and ascii_alpha_ratio(txt_p) < 0.72
+            ):
+                return ""
+            parts.append(txt_p)
         return "\n".join(parts)
     finally:
         doc.close()
@@ -268,7 +303,14 @@ def main() -> int:
                 by_domain.setdefault(dom, []).append(rec)
             total_chunks += 1
 
-        # 1) All TXT bare acts / constitution / v3 missing laws + full PDF fallbacks
+        # 1) All complete English TXT bare acts / constitution / v3 missing laws
+        #    plus full clean-English PDF fallbacks for truncated (100k-capped) or missing TXTs.
+        complete_txt_keys: set[str] = set()
+        truncated_txt_keys: set[str] = set()
+        skipped_truncated_txt = 0
+        skipped_non_english = 0
+        upgraded_from_pdf = 0
+
         for sub, stype, auth in (
             ("constitution/TXT", "constitution", "primary"),
             ("acts_central/TXT", "legislation", "primary"),
@@ -276,75 +318,169 @@ def main() -> int:
             ("repealed_acts/TXT", "legislation", "primary"),
             ("notifications/TXT", "government_notification", "primary"),
             ("v3_missing_laws", "legislation", "primary"),
-            ("constitution/PDFs", "constitution", "primary"),
-            ("acts_central/PDFs", "legislation", "primary"),
         ):
             d = corpus / sub
             if not d.exists():
                 continue
             for p in sorted(d.iterdir()):
-                if not p.is_file() or is_blocked_holdout(str(p)):
+                if not p.is_file() or p.suffix.lower() != ".txt" or is_blocked_holdout(str(p)):
                     continue
-                if p.suffix.lower() == ".txt":
-                    txt = p.read_text(encoding="utf-8", errors="ignore")
-                elif p.suffix.lower() == ".pdf":
-                    # A TXT copy of the same Act wins over its PDF.
-                    if (d.parent / "TXT" / f"{p.stem}.txt").exists():
-                        continue
-                    try:
-                        txt = extract_pdf_bytes(p.read_bytes(), 2000)
-                    except (OSError, ValueError, RuntimeError, pdfium.PdfiumError):
-                        continue
-                else:
+                if sub.startswith("constitution/") and "english" not in p.name.lower():
+                    skipped_non_english += 1
                     continue
+                txt = p.read_text(encoding="utf-8", errors="ignore")
+                if not is_english_act_text(txt):
+                    skipped_non_english += 1
+                    continue
+                key = act_base_key(p.stem)
+                if is_truncated_txt(txt):
+                    has_pdf = (
+                        p.with_suffix(".pdf").exists()
+                        or (d.parent / "PDFs").exists()
+                    )
+                    if has_pdf:
+                        truncated_txt_keys.add(key)
+                        skipped_truncated_txt += 1
+                        continue
+                complete_txt_keys.add(key)
+                eff_stype = (
+                    "government_notification"
+                    if sub == "v3_missing_laws" and p.name.upper().startswith("RBI_")
+                    else stype
+                )
+                title = p.stem.replace("_", " ").strip()
+                for idx, seg in enumerate(chunk_text(txt)):
+                    emit(eff_stype, auth, f"{title} (part {idx + 1})", seg, str(p))
+
+        for sub, stype, auth in (
+            ("v3_missing_laws", "legislation", "primary"),
+            ("acts_central/PDFs", "legislation", "primary"),
+            ("constitution/PDFs", "constitution", "primary"),
+        ):
+            d = corpus / sub
+            if not d.exists():
+                continue
+            for p in sorted(d.iterdir()):
+                if not p.is_file() or p.suffix.lower() != ".pdf" or is_blocked_holdout(str(p)):
+                    continue
+                key = act_base_key(p.stem)
+                if key in complete_txt_keys:
+                    continue
+                # Skip huge regional/scanned PDFs unless replacing a truncated TXT
+                if key not in truncated_txt_keys and p.stat().st_size > 25 * 1024 * 1024:
+                    continue
+                if sub == "constitution/PDFs" and any("constitution of india in english" in k for k in complete_txt_keys):
+                    continue
+                try:
+                    txt = extract_pdf_bytes(p.read_bytes(), 2000, require_english=True)
+                except (OSError, ValueError, RuntimeError, pdfium.PdfiumError):
+                    continue
+                if not is_english_act_text(txt):
+                    skipped_non_english += 1
+                    continue
+                if key in truncated_txt_keys and len(txt) < 100_000:
+                    # Skip Hindi/garbled alternate part PDF; wait for the fuller English part.
+                    continue
+                if key in truncated_txt_keys:
+                    upgraded_from_pdf += 1
                 title = p.stem.replace("_", " ").strip()
                 for idx, seg in enumerate(chunk_text(txt)):
                     emit(stype, auth, f"{title} (part {idx + 1})", seg, str(p))
 
-        # 2) Optional substantive High Court judgments from C:\BharatLaw_HC_90GB
+        print(
+            f"Corpus audit: complete_txt_keys={len(complete_txt_keys):,} | "
+            f"skipped_truncated_txt={skipped_truncated_txt} | "
+            f"upgraded_from_pdf={upgraded_from_pdf} | "
+            f"skipped_non_english={skipped_non_english}"
+        )
+
+        # 2) Optional substantive High Court judgments balanced across ALL courts in --hc-dir
         if args.hc_dir:
             hc_root = Path(args.hc_dir)
             if hc_root.exists():
-                got_hc = 0
+                tars_by_court: dict[str, list[Path]] = {}
                 for tar_p in sorted(hc_root.rglob("*.tar")):
-                    if got_hc >= args.max_hc_pdfs or is_blocked_holdout(str(tar_p)):
-                        break
-                    try:
-                        with tarfile.open(tar_p, "r") as tf:
-                            for mem in tf.getmembers():
-                                if got_hc >= args.max_hc_pdfs or not mem.name.lower().endswith(".pdf"):
-                                    continue
-                                if is_blocked_holdout(mem.name):
-                                    continue
-                                fh = tf.extractfile(mem)
-                                if fh is None:
-                                    continue
-                                try:
-                                    txt = extract_pdf_bytes(fh.read(), 8)
-                                    if not is_substantive_judgment(txt, args.min_judgment_chars):
-                                        continue
-                                    for seg in chunk_text(txt)[:4]:
-                                        emit(
-                                            "judgment",
-                                            "primary",
-                                            f"HC — {Path(mem.name).stem[:140]}",
-                                            seg,
-                                            mem.name,
-                                        )
-                                    got_hc += 1
-                                except (OSError, ValueError, RuntimeError, pdfium.PdfiumError):
-                                    continue
-                    except (OSError, tarfile.TarError):
+                    if is_blocked_holdout(str(tar_p)):
                         continue
-                print(f"Filtered substantive HC judgments added: {got_hc}")
+                    court_tag = tar_p.parent.parent.name if tar_p.parent.parent != hc_root else "hc"
+                    tars_by_court.setdefault(court_tag, []).append(tar_p)
+                for court_tars in tars_by_court.values():
+                    rng.shuffle(court_tars)
+                court_names = sorted(tars_by_court.keys())
+                per_court_cap = max(1, (args.max_hc_pdfs + max(1, len(court_names)) - 1) // max(1, len(court_names)))
+                got_hc = 0
+                tar_errors = 0
+                hc_per_court: dict[str, int] = {}
+
+                for court_tag in court_names:
+                    if got_hc >= args.max_hc_pdfs:
+                        break
+                    court_got = 0
+                    for tar_p in tars_by_court[court_tag]:
+                        if got_hc >= args.max_hc_pdfs or court_got >= per_court_cap:
+                            break
+                        bench_tag = tar_p.parent.name
+                        try:
+                            with tarfile.open(tar_p, "r") as tf:
+                                pdf_mems = [
+                                    m for m in tf.getmembers()
+                                    if m.isfile()
+                                    and m.name.lower().endswith(".pdf")
+                                    and not is_blocked_holdout(m.name)
+                                ]
+                                rng.shuffle(pdf_mems)
+                                tar_got = 0
+                                for mem in pdf_mems:
+                                    if (
+                                        got_hc >= args.max_hc_pdfs
+                                        or court_got >= per_court_cap
+                                        or tar_got >= max(6, per_court_cap // 3)
+                                    ):
+                                        break
+                                    fh = tf.extractfile(mem)
+                                    if fh is None:
+                                        continue
+                                    try:
+                                        txt = extract_pdf_bytes(fh.read(), 8, require_english=True)
+                                        if not is_substantive_judgment(txt, args.min_judgment_chars):
+                                            continue
+                                        if not is_english_act_text(txt, min_ratio=0.82):
+                                            continue
+                                        for seg in chunk_text(txt)[:4]:
+                                            emit(
+                                                "judgment",
+                                                "primary",
+                                                f"HC [{court_tag}/{bench_tag}] — {Path(mem.name).stem[:110]}",
+                                                seg,
+                                                mem.name,
+                                            )
+                                        got_hc += 1
+                                        court_got += 1
+                                        tar_got += 1
+                                    except (OSError, ValueError, RuntimeError, pdfium.PdfiumError):
+                                        continue
+                        except (OSError, tarfile.TarError):
+                            tar_errors += 1
+                            continue
+                    hc_per_court[court_tag] = court_got
+
+                print(
+                    f"Filtered substantive HC judgments added: {got_hc} "
+                    f"across {sum(1 for v in hc_per_court.values() if v > 0)}/{len(court_names)} courts "
+                    f"(tar_errors={tar_errors})"
+                )
+                if tar_errors and got_hc == 0:
+                    print(
+                        "WARNING: All HC tar archives failed to open (check file permissions or sandbox access)."
+                    )
 
     print(f"Total unique v3 chunks -> {chunks_path} ({total_chunks:,})")
     for dom in sorted(by_domain):
         print(f"  domain {dom:24s}: {len(by_domain[dom]):,}")
 
     # Round-robin domain-balanced pool so small domains (family/MACT/labour/RBI) aren't drowned out!
-    for dom in by_domain:
-        rng.shuffle(by_domain[dom])
+    for items in by_domain.values():
+        rng.shuffle(items)
     balanced: list[dict[str, object]] = []
     domain_keys = sorted(by_domain.keys())
     pos = 0
