@@ -25,6 +25,15 @@ frontend/.vite/
 *.pem
 *.key
 
+# Terraform state & secrets
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+
 # Local Data & Storage
 data/local_storage/
 data/offline/

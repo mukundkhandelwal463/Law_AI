@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+exec > >(tee /var/log/bharatlaw-bootstrap.log) 2>&1
+
+echo "=== BharatLaw AI Terraform EC2 Bootstrap ==="
+
+# 1. Add 2 GB swap so React/Vite Docker build never OOMs on t3.small (2 GiB RAM)
+if [[ ! -f /swapfile ]]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+# 2. Install Docker Engine + utilities
+apt-get update -y
+apt-get install -y docker.io git curl
+systemctl enable --now docker
+
+# 3. Clone repository
+APP_DIR="/opt/bharatlaw"
+if [[ ! -d "$APP_DIR/.git" ]]; then
+  git clone --branch "${repo_branch}" "${repo_url}" "$APP_DIR"
+fi
+cd "$APP_DIR"
+git checkout "${repo_branch}"
+git pull --ff-only
+
+# 4. Determine public URL via IMDSv2 (or configured domain)
+PUBLIC_DOMAIN="${public_domain}"
+if [[ -n "$PUBLIC_DOMAIN" ]]; then
+  PUBLIC_URL="https://$${PUBLIC_DOMAIN#https://}"
+  COOKIE_SECURE="true"
+  HOST_PORT="8000"
+else
+  IMDS_TOKEN="$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 60" || true)"
+  PUBLIC_IP="$(curl -s -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4 || true)"
+  PUBLIC_URL="http://$${PUBLIC_IP}"
+  COOKIE_SECURE="false"
+  HOST_PORT="80"
+fi
+PUBLIC_URL="$${PUBLIC_URL%/}"
+
+# 5. Strip channel_binding=require to avoid Debian libpq issues while keeping sslmode=require
+DB_URL='${database_url}'
+DB_URL="$${DB_URL//&channel_binding=require/}"
+DB_URL="$${DB_URL//channel_binding=require&/}"
+
+ENV_FILE="/etc/bharatlaw.env"
+umask 077
+cat <<EOF > "$ENV_FILE"
+APP_NAME=BharatLaw AI
+APP_MODE=online
+APP_ENV=production
+COOKIE_SECURE=$${COOKIE_SECURE}
+OBJECT_STORAGE_BACKEND=local
+LOCAL_STORAGE_PATH=/app/data/local_storage
+OFFLINE_DATA_DIR=/app/data/offline
+INGESTION_RUN_SYNC=true
+SECRET_KEY=${secret_key}
+DATABASE_URL=$${DB_URL}
+PUBLIC_APP_URL=$${PUBLIC_URL}
+ALLOWED_ORIGINS=$${PUBLIC_URL}
+LLM_PROVIDER=ollama
+LLM_BASE_URL=${llm_base_url}
+LLM_MODEL=${llm_model}
+PORT=8000
+EOF
+
+# 6. Build and run single-origin container (serves /website, /offline, /assistant, /api/v1/*)
+docker build -f infra/docker/Dockerfile.online -t bharatlaw-ai:latest .
+docker rm -f bharatlaw-ai >/dev/null 2>&1 || true
+
+if [[ -n "$PUBLIC_DOMAIN" ]]; then
+  # Optional Caddy reverse proxy for automatic Let's Encrypt HTTPS when public_domain is set
+  apt-get install -y debian-keyring debian-archive-keyring apt-transport-https
+  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | tee /etc/apt/sources.list.d/caddy-stable.list
+  apt-get update -y && apt-get install -y caddy
+  cat <<CADDY > /etc/caddy/Caddyfile
+$${PUBLIC_DOMAIN#https://} {
+    reverse_proxy 127.0.0.1:8000
+}
+CADDY
+  docker run -d --name bharatlaw-ai --restart unless-stopped \
+    --env-file "$ENV_FILE" -p 127.0.0.1:8000:8000 \
+    -v bharatlaw_local_storage:/app/data/local_storage \
+    bharatlaw-ai:latest
+  systemctl restart caddy
+else
+  docker run -d --name bharatlaw-ai --restart unless-stopped \
+    --env-file "$ENV_FILE" -p 80:8000 \
+    -v bharatlaw_local_storage:/app/data/local_storage \
+    bharatlaw-ai:latest
+fi
+
+echo "=== Bootstrap complete: $${PUBLIC_URL}/api/v1/health ==="

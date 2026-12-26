@@ -268,7 +268,7 @@ def main() -> int:
                 by_domain.setdefault(dom, []).append(rec)
             total_chunks += 1
 
-        # 1) All TXT bare acts / constitution / v3 missing laws
+        # 1) All TXT bare acts / constitution / v3 missing laws + full PDF fallbacks
         for sub, stype, auth in (
             ("constitution/TXT", "constitution", "primary"),
             ("acts_central/TXT", "legislation", "primary"),
@@ -276,6 +276,8 @@ def main() -> int:
             ("repealed_acts/TXT", "legislation", "primary"),
             ("notifications/TXT", "government_notification", "primary"),
             ("v3_missing_laws", "legislation", "primary"),
+            ("constitution/PDFs", "constitution", "primary"),
+            ("acts_central/PDFs", "legislation", "primary"),
         ):
             d = corpus / sub
             if not d.exists():
@@ -286,14 +288,17 @@ def main() -> int:
                 if p.suffix.lower() == ".txt":
                     txt = p.read_text(encoding="utf-8", errors="ignore")
                 elif p.suffix.lower() == ".pdf":
+                    # A TXT copy of the same Act wins over its PDF.
+                    if (d.parent / "TXT" / f"{p.stem}.txt").exists():
+                        continue
                     try:
-                        txt = extract_pdf_bytes(p.read_bytes(), 80)
+                        txt = extract_pdf_bytes(p.read_bytes(), 2000)
                     except (OSError, ValueError, RuntimeError, pdfium.PdfiumError):
                         continue
                 else:
                     continue
                 title = p.stem.replace("_", " ").strip()
-                for idx, seg in enumerate(chunk_text(txt)[:60]):
+                for idx, seg in enumerate(chunk_text(txt)):
                     emit(stype, auth, f"{title} (part {idx + 1})", seg, str(p))
 
         # 2) Optional substantive High Court judgments from C:\BharatLaw_HC_90GB

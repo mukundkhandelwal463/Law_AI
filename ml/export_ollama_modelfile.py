@@ -15,7 +15,8 @@ PARAMETER temperature 0.1
 PARAMETER top_p 0.85
 PARAMETER repeat_penalty 1.18
 PARAMETER repeat_last_n 256
-PARAMETER num_predict 1024
+PARAMETER num_predict 1536
+PARAMETER num_ctx 8192
 PARAMETER stop "<|im_end|>"
 PARAMETER stop "<|endoftext|>"
 SYSTEM \"\"\"You are BharatLaw AI, a source-grounded Indian legal research assistant.

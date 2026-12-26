@@ -1,0 +1,20 @@
+# Copy this file to terraform.tfvars (gitignored!) and fill in real values.
+# NEVER commit terraform.tfvars or paste your real database_url in chat.
+
+aws_region     = "ap-south-1"
+instance_type  = "t3.small"      # 2 GiB RAM + 2 GB swap (or "t3.medium" for faster builds)
+root_volume_gb = 25
+
+# Paste your ROTATED Neon direct PostgreSQL URL (Pooling OFF):
+database_url = "postgresql://USER:ROTATED_PASSWORD@HOST.neon.tech/neondb?sslmode=require"
+
+# Optional: Restrict SSH port 22 to your IP (e.g. "203.0.113.10/32"), or leave empty
+# to disable port 22 and use EC2 Instance Connect in AWS Console.
+ssh_allowed_cidr = ""
+
+# Optional: Set after pointing a domain A-record at the Elastic IP for automatic HTTPS (Caddy).
+public_domain = ""
+
+# Optional: Connect a self-hosted GPU Ollama/vLLM server later (leave empty for verified RAG mode).
+llm_base_url = ""
+llm_model    = "bharatlaw-legal-v3"
