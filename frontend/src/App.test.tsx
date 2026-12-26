@@ -1687,4 +1687,176 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       expect(screen.getByText(/8–16 GB RAM/i)).toBeInTheDocument();
     });
   });
+
+  it("loads and renders saved workflow_brief chat history without going blank", async () => {
+    window.history.pushState({}, "", "/assistant?session=sess-brief-1");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: {
+                id: "11111111-1111-1111-1111-111111111111",
+                email: "advocate@example.com",
+                full_name: "Test Advocate",
+                role: "user",
+                status: "active",
+                mfa_enabled: false,
+                email_verified_at: "2026-12-01T00:00:00Z",
+                created_at: "2026-12-01T00:00:00Z",
+              },
+              csrf_token: "csrf-1",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.includes("/chat/sessions?")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              items: [
+                {
+                  id: "sess-brief-1",
+                  owner_id: "11111111-1111-1111-1111-111111111111",
+                  case_id: null,
+                  title: "Saved Case 3 Brief",
+                  as_of_date: null,
+                  language: "en",
+                  prompt_version: "bharatlaw-workflow-v2",
+                  model_name: "offline-rag",
+                  created_at: "2026-12-25T18:00:00Z",
+                  updated_at: "2026-12-25T18:00:00Z",
+                },
+              ],
+              total: 1,
+              page: 1,
+              page_size: 25,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/chat/sessions/sess-brief-1")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              session: {
+                id: "sess-brief-1",
+                owner_id: "11111111-1111-1111-1111-111111111111",
+                case_id: null,
+                title: "Saved Case 3 Brief",
+                as_of_date: null,
+                language: "en",
+                prompt_version: "bharatlaw-workflow-v2",
+                model_name: "offline-rag",
+                created_at: "2026-12-25T18:00:00Z",
+                updated_at: "2026-12-25T18:00:00Z",
+              },
+              messages: [
+                {
+                  id: "m-user-1",
+                  session_id: "sess-brief-1",
+                  role: "user",
+                  content: "[Case PDF: Case3_Hard_Arrest_Default_Bail.pdf] Analyze facts.",
+                  structured_answer_json: null,
+                  citations_json: null,
+                  warnings_json: null,
+                  verification_status: "user_query",
+                  prompt_version: null,
+                  model_name: null,
+                  created_at: "2026-12-25T18:00:00Z",
+                },
+                {
+                  id: "m-asst-1",
+                  session_id: "sess-brief-1",
+                  role: "assistant",
+                  content: "Case Brief: Case 3",
+                  structured_answer_json: {
+                    __kind: "workflow_brief",
+                    user_prompt: "",
+                    attached_filename: "Case3_Hard_Arrest_Default_Bail.pdf",
+                    workflow: {
+                      run_id: "run-1234",
+                      session_id: "sess-brief-1",
+                      intake: {
+                        title: "Case 3 (Hard): Arrest & Default Bail",
+                        cleaned_summary: "Summary",
+                        incident_date: "2024-01-01",
+                        incident_date_source: "range",
+                        criminal_regime: "MIXED_TRANSITION",
+                        regime_explanation: "Mixed IPC/BNS",
+                        legal_domains: ["criminal_procedure"],
+                        detected_issues: ["Default bail"],
+                        sub_queries: ["default bail"],
+                        missing_facts: [],
+                        uploaded_pdf_filename: "Case3_Hard_Arrest_Default_Bail.pdf",
+                        uploaded_pdf_pages: 2,
+                        prompt_injection_warning: false,
+                        warnings: [],
+                      },
+                      analysis: {
+                        model_name: "offline-rag",
+                        verification_status: "rag_grounded_verified",
+                        abstained: false,
+                        executive_summary: "Analyzed under MIXED_TRANSITION.",
+                        substantive_laws: "IPC/BNS",
+                        procedural_analysis: "BNSS 187(3)",
+                        evidence_analysis: "BSA 63",
+                        defenses_and_remedies: "Enforce 60-day default bail",
+                        limitations: "Research aid only",
+                        qualitative_strength: "insufficient_information",
+                        strength_explanation: "Missing records.",
+                        numeric_win_probability: null,
+                        win_probability_policy: "No win %.",
+                        question_answers: [
+                          {
+                            number: 1,
+                            question: "Was arrest lawful?",
+                            answer: "~30.0 hours exceeded 24-hour rule.",
+                            basis_citations: ["Art. 22(2)"],
+                            answered_from_sources: true,
+                          },
+                        ],
+                        statutory_deadlines: [],
+                        required_documents: ["Arrest memo"],
+                        strategy_roadmap: [],
+                        similar_cases_favourable: [],
+                        similar_cases_unfavourable: [],
+                        similar_cases_mixed: [],
+                        licensed_book_chapters: [],
+                        book_library_note: "0 books",
+                        citations: [],
+                        rejected_citations_count: 0,
+                        unverified_quotes_stripped: 0,
+                        warnings: [],
+                      },
+                      flowcharts: [],
+                      disclaimer: "Research aid only.",
+                    },
+                  },
+                  citations_json: null,
+                  warnings_json: null,
+                  verification_status: "rag_grounded_verified",
+                  prompt_version: "bharatlaw-workflow-v2",
+                  model_name: "offline-rag",
+                  created_at: "2026-12-25T18:00:01Z",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Case 3 \(Hard\): Arrest & Default Bail/i)).toBeInTheDocument();
+      expect(screen.getByText(/~30\.0 hours exceeded 24-hour rule\./i)).toBeInTheDocument();
+    });
+  });
 });

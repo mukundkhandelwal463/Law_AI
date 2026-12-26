@@ -182,9 +182,9 @@ function AssistantMessageCard({ msg }: { msg: ChatMessageItem }) {
     );
   }
 
-  const rawJson = msg.structured_answer_json as Record<string, unknown> | null;
-  if (rawJson && rawJson.__kind === "workflow_brief" && rawJson.workflow) {
-    const wf = rawJson.workflow as WorkflowAnalysisResponse;
+  const rawJson = msg.structured_answer_json;
+  if (rawJson && "__kind" in rawJson && rawJson.__kind === "workflow_brief" && rawJson.workflow) {
+    const wf = rawJson.workflow as unknown as WorkflowAnalysisResponse;
     return (
       <CaseBriefBubble
         entry={{
@@ -198,7 +198,8 @@ function AssistantMessageCard({ msg }: { msg: ChatMessageItem }) {
     );
   }
 
-  const structured: StructuredLegalAnswer | null = msg.structured_answer_json;
+  const structured: StructuredLegalAnswer | null =
+    rawJson && !("__kind" in rawJson) ? rawJson : null;
   const citations: VerifiedCitation[] = msg.citations_json ?? [];
   const warnings = msg.warnings_json ?? [];
   const isAbstained = msg.verification_status === "abstained" || structured?.abstained;
@@ -723,7 +724,15 @@ export function AssistantPage() {
   }
 
   const messages = detailQuery.data?.messages ?? [];
-  const hasContent = messages.length > 0 || briefEntries.length > 0 || isSending;
+  const loadError =
+    detailQuery.error instanceof ApiClientError
+      ? detailQuery.error.message
+      : detailQuery.error instanceof Error
+        ? detailQuery.error.message
+        : null;
+  const displayError = error ?? loadError;
+  const isLoadingSession = Boolean(activeSessionId && detailQuery.isLoading);
+  const hasContent = messages.length > 0 || briefEntries.length > 0 || isSending || isLoadingSession;
 
   return (
     <div className="flex min-h-[calc(100vh-8rem)] flex-col">
@@ -777,13 +786,13 @@ export function AssistantPage() {
         </aside>
       )}
 
-      {error && (
+      {displayError && (
         <div
           role="alert"
           className="mb-4 flex w-full items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
+          <span>{displayError}</span>
         </div>
       )}
 
@@ -830,6 +839,12 @@ export function AssistantPage() {
           </div>
         ) : (
           <>
+            {isLoadingSession && messages.length === 0 && briefEntries.length === 0 && (
+              <div className="flex items-center gap-2.5 py-8 text-xs text-[var(--text-secondary)]">
+                <Loader2 className="h-4 w-4 animate-spin text-gold-400" aria-hidden="true" />
+                <span>Loading saved conversation…</span>
+              </div>
+            )}
             {messages.map((m) => (
               <AssistantMessageCard key={m.id} msg={m} />
             ))}

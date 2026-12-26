@@ -645,12 +645,21 @@ export const PaginatedChatSessionsSchema = z.object({
   page_size: z.number(),
 });
 
+export const WorkflowBriefEnvelopeSchema = z.object({
+  __kind: z.literal("workflow_brief"),
+  user_prompt: z.string().optional(),
+  attached_filename: z.string().nullable().optional(),
+  workflow: z.record(z.unknown()),
+});
+
 export const ChatMessageSchema = z.object({
   id: z.string(),
   session_id: z.string(),
   role: z.string(),
   content: z.string(),
-  structured_answer_json: StructuredLegalAnswerSchema.nullable(),
+  structured_answer_json: z
+    .union([StructuredLegalAnswerSchema, WorkflowBriefEnvelopeSchema])
+    .nullable(),
   citations_json: z.array(VerifiedCitationSchema).nullable(),
   warnings_json: z.array(z.string()).nullable(),
   verification_status: z.string(),
