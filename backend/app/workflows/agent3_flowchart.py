@@ -1515,6 +1515,22 @@ def build_workflow_pdf(payload: WorkflowAnalysisResponse) -> tuple[bytes, str, i
                 Paragraph("Other Case Dates", st_cell_b),
                 Paragraph(extra_dates_str, st_cell),
             ],
+            [
+                Paragraph("Model Status", st_cell_b),
+                Paragraph(
+                    sax.escape(
+                        f"{payload.analysis.llm_status}"
+                        + (
+                            f" ({payload.analysis.llm_detail})"
+                            if payload.analysis.llm_detail
+                            else ""
+                        )
+                    ),
+                    st_cell,
+                ),
+                Paragraph("Engine", st_cell_b),
+                Paragraph(sax.escape(payload.analysis.model_name), st_cell),
+            ],
         ],
         colWidths=[29 * mm, 60 * mm, 29 * mm, 60 * mm],
     )

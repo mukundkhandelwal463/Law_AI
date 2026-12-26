@@ -344,6 +344,14 @@ def _extract_structured_dates(text: str, explicit_date: date | None) -> dict[str
         "agreement_date": None,
         "performance_due_date": None,
         "police_refusal_date": None,
+        "marriage_date": None,
+        "separation_date": None,
+        "accident_date": None,
+        "transaction_date": None,
+        "bank_report_date": None,
+        "bank_reply_date": None,
+        "joining_date": None,
+        "termination_date": None,
         "payment_events": [],
     }
     flat = _SPACE_RE.sub(" ", text.replace("\n", " "))
@@ -421,6 +429,68 @@ def _extract_structured_dates(text: str, explicit_date: date | None) -> dict[str
         flat,
         (r"sale\s+deed\s+(?:was\s+)?to\s+be\s+executed\s+by", r"executed\s+by"),
     )
+    out["marriage_date"], _ = _first_labeled_date(
+        flat,
+        (r"married\s+[^\n.]{0,35}?\bon", r"date\s+of\s+marriage", r"marriage\s+date"),
+    )
+    out["joining_date"], _ = _first_labeled_date(
+        flat,
+        (r"worked\s+from", r"joined\s+on", r"date\s+of\s+joining", r"employed\s+since"),
+    )
+    out["bank_report_date"], _ = _first_labeled_date(
+        flat,
+        (
+            r"1930\s+helpline\s+on(?:\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))?",
+            r"reported\s+(?:to\s+(?:the\s+)?bank\s+)?on",
+            r"told\s+the\s+bank[^\n.]{0,45}?\bon(?:\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))?",
+        ),
+    )
+    out["bank_reply_date"], _ = _first_labeled_date(
+        flat,
+        (r"bank\s+replied\s+on", r"reply\s+dated"),
+    )
+    for ev_key, ev_pats in (
+        (
+            "separation_date",
+            (
+                r"locked\s+[^\n.]{0,40}?\bout",
+                r"separated\s+on",
+                r"thrown\s+out\s+on",
+            ),
+        ),
+        (
+            "accident_date",
+            (
+                r"accident\s+(?:occurred\s+)?on",
+                r"hit\s+[^\n.]{0,45}?\bmotorcycle",
+            ),
+        ),
+        (
+            "transaction_date",
+            (
+                r"left\s+[^\n.]{0,35}?\baccount",
+                r"unauthorised\s+(?:transaction|transfer)[^\n.]{0,25}?\bon",
+                r"debited\s+on",
+            ),
+        ),
+        (
+            "termination_date",
+            (
+                r"terminated\s+on",
+                r"retrenched\s+on",
+                r"dismissed\s+on",
+                r"told\s+by\s+message\s+not\s+to\s+come",
+            ),
+        ),
+    ):
+        for sent in re.split(r"(?<!Rs\.)(?<!Mr\.)(?<!Mrs\.)(?<!Dr\.)(?<=[.!?])\s+|\n+", flat):
+            if any(re.search(p, sent, re.IGNORECASE) for p in ev_pats):
+                m_dt = _DATE_TOKEN_RE.search(sent)
+                if m_dt:
+                    d_ev = _parse_single_date(m_dt.group(0))
+                    if d_ev is not None:
+                        out[ev_key] = d_ev
+                        break
 
     # 2. Parse structured timeline table rows (crucial for Cases 1, 2, 3 PDFs!)
     for d_val, t_match, desc in _build_timeline_rows(text):
@@ -528,7 +598,19 @@ def _extract_structured_dates(text: str, explicit_date: date | None) -> dict[str
                 if p_dates[-1] > p_dates[0]:
                     out["incident_date_end"] = p_dates[-1]
                 out["incident_date_source"] = "payment_timeline"
-        if out["incident_date"] is None and isinstance(out["dishonour_date"], date):
+        if out["incident_date"] is None and isinstance(out["separation_date"], date):
+            out["incident_date"] = out["separation_date"]
+            out["incident_date_source"] = "separation_lockout_date"
+        elif out["incident_date"] is None and isinstance(out["accident_date"], date):
+            out["incident_date"] = out["accident_date"]
+            out["incident_date_source"] = "accident_date"
+        elif out["incident_date"] is None and isinstance(out["transaction_date"], date):
+            out["incident_date"] = out["transaction_date"]
+            out["incident_date_source"] = "transaction_date"
+        elif out["incident_date"] is None and isinstance(out["termination_date"], date):
+            out["incident_date"] = out["termination_date"]
+            out["incident_date_source"] = "termination_date"
+        elif out["incident_date"] is None and isinstance(out["dishonour_date"], date):
             out["incident_date"] = out["dishonour_date"]
             out["incident_date_source"] = "dishonour_date"
         elif out["incident_date"] is None and isinstance(out["cheque_date"], date):
@@ -551,6 +633,10 @@ def _extract_structured_dates(text: str, explicit_date: date | None) -> dict[str
                         "date of birth",
                         "dob",
                         "brief date",
+                        "married",
+                        "wedding",
+                        "worked from",
+                        "joined on",
                         "v.",
                         "insc",
                         "scc",
@@ -857,17 +943,107 @@ def _detect_case_types(low: str) -> list[CaseType]:
             "first remand",
             "first production",
             "no notice to appear",
-            "take arjun from home",
             "24 hours",
             "judicial custody",
         )
     ):
         ctypes.append("arrest_safeguards")
 
+    if any(
+        k in low
+        for k in (
+            "maintenance",
+            "domestic violence",
+            "shared home",
+            "shared household",
+            "alimony",
+            "hindu rites",
+            "child's birth certificate",
+            "household expenses",
+        )
+    ) and any(
+        k in low
+        for k in (
+            "married",
+            "wife",
+            "husband",
+            "daughter",
+            "child",
+            "maintenance",
+            "domestic violence",
+        )
+    ):
+        ctypes.append("family_maintenance")
+
+    if any(
+        k in low
+        for k in (
+            "motor accident",
+            "road accident",
+            "mact",
+            "motorcycle",
+            "post-mortem",
+            "loss of dependency",
+            "helmet",
+            "expired licence",
+            "driver's licence",
+        )
+    ) and any(
+        k in low for k in ("accident", "truck", "motorcycle", "vehicle", "mact", "insurer", "died")
+    ):
+        ctypes.append("motor_accident")
+
+    if (
+        any(
+            k in low
+            for k in (
+                "unauthorised online",
+                "unauthorized online",
+                "1930 helpline",
+                "cybercrime",
+                "phishing",
+                "online transfer",
+                "electronic banking",
+                "savings account",
+                "bank fraud",
+            )
+        )
+        or re.search(r"\b(?:otp|rbi)\b", low)
+    ) and any(
+        k in low for k in ("account", "transfer", "bank", "cyber", "electronic", "reserve bank")
+    ):
+        ctypes.append("cyber_bank_fraud")
+
+    if any(
+        k in low
+        for k in (
+            "retrenchment",
+            "termination from service",
+            "monthly wage",
+            "wage slips",
+            "attendance card",
+            "notice pay",
+            "industrial relations",
+            "industrial disputes",
+            "machine operator",
+            "reduced orders",
+            "not to come from the next day",
+            "reinstatement",
+        )
+    ) and any(
+        k in low
+        for k in ("worker", "factory", "wage", "retrench", "terminat", "employer", "salary")
+    ):
+        ctypes.append("labour_termination")
+
     if (
         "cheque_bounce" not in ctypes
         and "land_double_sale" not in ctypes
         and "consumer_protection" not in ctypes
+        and "family_maintenance" not in ctypes
+        and "motor_accident" not in ctypes
+        and "cyber_bank_fraud" not in ctypes
+        and "labour_termination" not in ctypes
         and any(
             k in low for k in ("breach of contract", "arbitration", "suit for recovery", "damages")
         )
@@ -888,7 +1064,24 @@ def _detect_case_types(low: str) -> list[CaseType]:
         ctypes.append("constitutional_writ")
 
     if not ctypes:
-        ctypes.append("general")
+        non_legal_cues = (
+            "academic calendar",
+            "freshmen induction",
+            "mid term test",
+            "winter vacation",
+            "semester",
+            "bpt and mpt",
+            "exam schedule",
+            "holiday list",
+        )
+        legal_cues = re.search(
+            r"\b(?:section|article|act|court|suit|petition|fir|police|bail|cheque|contract|offence|offense|maintenance|accident|retrenchment|consumer|tribunal|notice|damages|compensation|arrest|advocate|plaintiff|defendant|accused|appellant|respondent|statute|liability|writ)\b",
+            low,
+        )
+        if any(cue in low for cue in non_legal_cues) and not legal_cues:
+            ctypes.append("non_legal")
+        else:
+            ctypes.append("general")
     return ctypes
 
 
@@ -909,6 +1102,7 @@ def _detect_domains(low: str, case_types: list[CaseType]) -> list[LegalDomain]:
                 "default_bail_custody",
                 "embezzlement_fraud",
                 "arrest_safeguards",
+                "cyber_bank_fraud",
             )
         )
         or "refuse to register an fir" in low
@@ -916,15 +1110,23 @@ def _detect_domains(low: str, case_types: list[CaseType]) -> list[LegalDomain]:
         domains.append("criminal_procedure")
     if any(
         ct in case_types
-        for ct in ("cheque_bounce", "consumer_protection", "land_double_sale", "contract_civil")
+        for ct in (
+            "cheque_bounce",
+            "consumer_protection",
+            "land_double_sale",
+            "family_maintenance",
+            "motor_accident",
+            "labour_termination",
+            "contract_civil",
+        )
     ) or any(k in low for k in ("ni act", "companies act", "director", "arbitration", "contract")):
         domains.append("civil_corporate")
-    if any(k in low for k in ("income tax", "gst", "sebi", "ibc", "pmla", "fema", "customs")):
+    if "cyber_bank_fraud" in case_types or any(
+        k in low for k in ("income tax", "gst", "sebi", "ibc", "pmla", "fema", "customs", "rbi")
+    ):
         domains.append("tax_financial")
     if not domains:
-        domains.append(
-            "civil_corporate" if "consumer_protection" in case_types else "criminal_procedure"
-        )
+        domains.append("civil_corporate")
     return domains
 
 
@@ -941,6 +1143,95 @@ def _build_issues_queries_missing(
     has_elec = any(
         k in low for k in ("cctv", "dvr", "nvr", "whatsapp", "excel", "screenshot", "electronic")
     )
+
+    if "non_legal" in case_types:
+        return (
+            ["Document does not appear to present an Indian legal dispute."],
+            [],
+            [],
+        )
+
+    if "family_maintenance" in case_types:
+        issues.append(
+            "Maintenance, residence & domestic violence remedies (BNSS §144, DV Act 2005, HMA / Family Courts Act)"
+        )
+        queries.append(
+            "Bharatiya Nagarik Suraksha Sanhita order for maintenance of wives children 144"
+        )
+        queries.append(
+            "Domestic Violence Act shared household maintenance monetary relief residence"
+        )
+        queries.append(
+            "Hindu Marriage Act interim maintenance earning capacity disclosure affidavit"
+        )
+        missing.extend(
+            [
+                "Current salary slips, bank statements, and income-tax returns of both spouses (assets & liabilities affidavit).",
+                "Proof of household expenses, child's school fees, medical expenses, and separation / lockout date.",
+                "Evidence of domestic violence / economic abuse / denial of shared household access.",
+            ]
+        )
+        return issues, list(dict.fromkeys(queries))[:8], list(dict.fromkeys(missing))
+
+    if "motor_accident" in case_types:
+        issues.append(
+            "Fatal motor accident compensation, limitation, expired licence & no-fault relief (MV Act 1988/2019)"
+        )
+        queries.append(
+            "Motor Vehicles Act compensation death Tribunal loss of dependency multiplier"
+        )
+        queries.append("Motor Vehicles Act expired driving licence insurer pay and recover")
+        queries.append(
+            "Motor Vehicles Act 166 limitation six months helmet contributory negligence"
+        )
+        missing.extend(
+            [
+                "Certified FIR / chargesheet, site inspection memo, and mechanical inspection report.",
+                "Post-mortem report, death certificate, and age proof (School Leaving Certificate / PAN).",
+                "Proof of income & permanent employment (salary slips, bank credits, Form 16).",
+                "Insurance policy copy, RTO driving licence validity extract, and permit/fitness certificates.",
+            ]
+        )
+        return issues, list(dict.fromkeys(queries))[:8], list(dict.fromkeys(missing))
+
+    if "cyber_bank_fraud" in case_types:
+        issues.append(
+            "Unauthorised electronic banking transaction liability, reporting timeline, IT Act & ombudsman remedies"
+        )
+        queries.append(
+            "RBI unauthorised electronic banking transaction zero liability burden of proof"
+        )
+        queries.append("Information Technology Act 66C 66D cheating personation computer resource")
+        queries.append("Reserve Bank Integrated Ombudsman banking fraud complaint timeline")
+        missing.extend(
+            [
+                "Complete bank statement, transaction logs, IP/device logs, and OTP delivery logs from bank.",
+                "Written complaint to bank with acknowledgment timestamp and 1930 cybercrime receipt.",
+                "Bank's written reply rejecting reversal and copies of all SMS/email alerts received.",
+            ]
+        )
+        return issues, list(dict.fromkeys(queries))[:8], list(dict.fromkeys(missing))
+
+    if "labour_termination" in case_types:
+        issues.append(
+            "Termination / retrenchment legality, notice pay, compensation & dispute forum (IR Code 2020 / ID Act 1947)"
+        )
+        queries.append(
+            "Industrial Relations Code retrenchment compensation worker notice pay last come first go"
+        )
+        queries.append("Industrial Disputes Act section 25F retrenchment reinstatement back wages")
+        queries.append(
+            "Industrial Relations Code conciliation tribunal limitation period termination"
+        )
+        missing.extend(
+            [
+                "Appointment letter, standing orders/service rules, and muster roll / attendance record.",
+                "Wage slips and bank salary credits for the last 12 months confirming average wage.",
+                "Written termination notice or preserved electronic message with source device & BSA §63 certificate.",
+                "Seniority list of operators in the establishment (to verify 'last come, first go' compliance).",
+            ]
+        )
+        return issues, list(dict.fromkeys(queries))[:8], list(dict.fromkeys(missing))
 
     if "consumer_protection" in case_types:
         issues.append(
@@ -1101,7 +1392,7 @@ def _build_issues_queries_missing(
         issues.append("Constitutional writ remedies & Fundamental Rights (Articles 21, 22, 32/226)")
         queries.append("Article 21 protection of life and personal liberty Constitution of India")
 
-    if not queries:
+    if not queries and "non_legal" not in case_types:
         queries.append("Constitution of India fundamental rights legal remedies")
     if not issues:
         issues.append("General statutory applicability & evidentiary sufficiency review")
@@ -1110,7 +1401,16 @@ def _build_issues_queries_missing(
             0,
             "Exact date(s) of alleged acts/offences (required to lock IPC/CrPC/IEA vs BNS/BNSS/BSA 2023).",
         )
-    if "cheque_bounce" not in case_types:
+    if any(
+        ct in case_types
+        for ct in (
+            "violence_housebreaking",
+            "default_bail_custody",
+            "embezzlement_fraud",
+            "arrest_safeguards",
+            "land_double_sale",
+        )
+    ):
         missing.append(
             "Certified copies of FIR / Complaint, order sheets, and key witness statements."
         )
@@ -1123,7 +1423,18 @@ def _resolve_regime(
 ) -> tuple[CriminalRegime, str, list[str]]:
     inc_start = dates["incident_date"] if isinstance(dates["incident_date"], date) else None
     inc_end = dates["incident_date_end"] if isinstance(dates["incident_date_end"], date) else None
-    has_non_crim_special = any(ct in case_types for ct in ("cheque_bounce", "consumer_protection"))
+    has_non_crim_special = any(
+        ct in case_types
+        for ct in (
+            "cheque_bounce",
+            "consumer_protection",
+            "family_maintenance",
+            "motor_accident",
+            "cyber_bank_fraud",
+            "labour_termination",
+            "non_legal",
+        )
+    )
     is_criminal = any(
         ct in case_types
         for ct in (
@@ -1144,17 +1455,60 @@ def _resolve_regime(
     )
 
     if not is_criminal:
+        if "non_legal" in case_types:
+            return (
+                "NON_CRIMINAL",
+                "Uploaded document does not appear to describe an Indian legal dispute "
+                "(no statutory claim, court proceeding, or legal questions detected).",
+                [],
+            )
         if "consumer_protection" in case_types:
             return (
                 "NON_CRIMINAL",
-                "Civil consumer dispute governed exclusively by the Consumer Protection Act, 2019 "
-                "(NO criminal/arrest/cheque provisions apply unless separate criminal allegations exist).",
+                "Civil consumer dispute governed by the Consumer Protection Act, 2019 "
+                "(no criminal/arrest/cheque provisions apply unless separate criminal allegations exist).",
+                [],
+            )
+        if "cheque_bounce" in case_types:
+            return (
+                "NON_CRIMINAL",
+                "Special commercial statute: Negotiable Instruments Act, 1881 (applies regardless "
+                "of the 2024-07-01 IPC/BNS cutoff; complaint procedure follows BNSS 2023 where instituted on/after 2024-07-01).",
+                [],
+            )
+        if "family_maintenance" in case_types:
+            return (
+                "NON_CRIMINAL",
+                "Family / matrimonial maintenance dispute (BNSS 2023 s. 144, DV Act 2005, HMA 1955 / HAMA 1956 — "
+                "note: DV Act, HMA, HAMA & Family Courts Act full texts are not yet in the local offline DB).",
+                [],
+            )
+        if "motor_accident" in case_types:
+            return (
+                "NON_CRIMINAL",
+                "Motor accident compensation claim (Motor Vehicles Act, 1988 as amended in 2019 — "
+                "note: Motor Vehicles Act full text is not yet in the local offline DB).",
+                [],
+            )
+        if "cyber_bank_fraud" in case_types:
+            return (
+                "NON_CRIMINAL",
+                "Banking / cyber-fraud dispute (RBI Unauthorised Electronic Banking Transactions rules, "
+                "IT Act 2000 & applicable BNS 2023 offences for post-2024-07-01 incidents — "
+                "note: RBI circulars are not yet in the local offline DB).",
+                [],
+            )
+        if "labour_termination" in case_types:
+            return (
+                "NON_CRIMINAL",
+                "Labour / industrial employment dispute (check commencement status of Industrial Relations Code, 2020 "
+                "vs Industrial Disputes Act, 1947 — note: neither bare act is yet in the local offline DB).",
                 [],
             )
         return (
             "NON_CRIMINAL",
-            "Governed by special/civil/commercial statute (NI Act 1881 applies regardless of the "
-            "2024-07-01 IPC/BNS cutoff; complaint procedure follows BNSS 2023 where instituted on/after 2024-07-01).",
+            "Civil / special statutory matter — verify applicable bare act on India Code "
+            "(criminal IPC/BNS rules do not apply unless penal offences are alleged).",
             [],
         )
 
@@ -1335,6 +1689,14 @@ def run_agent1_intake(
         agreement_date=_d("agreement_date"),
         performance_due_date=_d("performance_due_date"),
         police_refusal_date=_d("police_refusal_date"),
+        marriage_date=_d("marriage_date"),
+        separation_date=_d("separation_date"),
+        accident_date=_d("accident_date"),
+        transaction_date=_d("transaction_date"),
+        bank_report_date=_d("bank_report_date"),
+        bank_reply_date=_d("bank_reply_date"),
+        joining_date=_d("joining_date"),
+        termination_date=_d("termination_date"),
         payment_events=list(payments) if isinstance(payments, list) else [],
         amount_claimed_rs=_extract_amount_rs(combined_text),
         court_city=_extract_city(combined_text),

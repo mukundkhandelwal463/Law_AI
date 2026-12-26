@@ -508,7 +508,7 @@ def test_cases_1_to_4_regression_matrix() -> None:
     assert "20 min" in next(d.window_description for k, d in d3_map.items() if "Grounds" in k)
     assert d3_map["Default Bail — 60-Day Limit (Remand Day = Day 1)"].due_date == date(2026, 11, 9)
 
-    # Case 4: Consumer Protection (NON_CRIMINAL despite 'fire', distinct Q1/Q2/Q3)
+    # Case 4: Consumer Protection (NON_CRIMINAL despite 'fire', honest abstention with empty hits)
     i4, _ = run_agent1_intake(
         prompt=(
             "Consumer Complaint: Defective Electric Scooter Battery Fire\n"
@@ -529,10 +529,95 @@ def test_cases_1_to_4_regression_matrix() -> None:
     qa4 = _answer_extracted_questions(
         intake=i4, live_hits=[], deadlines=d4, parsed_llm=None, llm_abstained=True
     )
-    assert "2(7)" in qa4[0].answer and "2(10)" in qa4[0].answer
-    assert "District Commission" in qa4[1].answer and "Jaipur" in qa4[1].answer
-    assert "arbitration clause" in qa4[2].answer.lower() and "does not bar" in qa4[2].answer.lower()
+    # Without retrieved sources, Q1–Q3 MUST honestly report insufficient sources (no canned text!)
+    assert qa4[0].answered_from_sources is False
+    assert qa4[1].answered_from_sources is False
+    assert qa4[2].answered_from_sources is False
+    # Q4 uses deterministic limitation date math
     assert any(d.due_date == date(2027, 8, 5) for d in d4)
+
+
+def test_cases_5_to_8_categories_dates_and_non_legal_abstention() -> None:
+    """Verify new categories, event-date picking, no NI Act leak, and academic calendar block."""
+    from app.workflows.agent2_solver import _compute_statutory_deadlines
+
+    # Case 5: Family maintenance — separation date (NOT marriage date), no NI Act
+    i5, _ = run_agent1_intake(
+        prompt=(
+            "Case 5 (Easy): Maintenance after Separation\n"
+            "Kavita Sharma, resident of Ajmer. Date of consultation: 26 December 2026.\n"
+            "Kavita married Rohit Sharma on 20 February 2019 under Hindu rites. "
+            "Their daughter is five years old.\n"
+            "On 15 March 2026 Rohit locked Kavita and the child out of the shared home in Jaipur.\n"
+            "Questions to solve\n"
+            "1. What maintenance remedies are available to Kavita and the child?\n"
+        )
+    )
+    assert "family_maintenance" in i5.case_types
+    assert i5.criminal_regime == "NON_CRIMINAL"
+    assert "ni act" not in i5.regime_explanation.lower()
+    assert i5.marriage_date == date(2019, 2, 20)
+    assert i5.incident_date == date(2026, 3, 15)
+
+    # Case 6: Motor accident — NON_CRIMINAL (no BNS), accident date + 6-month ref date
+    i6, _ = run_agent1_intake(
+        prompt=(
+            "Case 6 (Medium): Fatal Road Accident\n"
+            "The widow of the late Deepak Yadav, Alwar. Date of consultation: 26 December 2026.\n"
+            "On 10 January 2026 a truck hit Deepak's motorcycle from behind near Jaipur. "
+            "He was not wearing a helmet. The insurer says the driver's licence had expired.\n"
+        )
+    )
+    assert "motor_accident" in i6.case_types
+    assert i6.criminal_regime == "NON_CRIMINAL"
+    assert i6.accident_date == date(2026, 1, 10)
+    d6 = _compute_statutory_deadlines(i6)
+    assert any(d.due_date == date(2026, 7, 10) for d in d6)
+
+    # Case 7: Cyber bank fraud — NON_CRIMINAL (no NI Act), elapsed reporting & reply days
+    i7, _ = run_agent1_intake(
+        prompt=(
+            "Case 7 (Medium): Unauthorised Online Transfer\n"
+            "Neeraj Gupta, Kota. Date of consultation: 26 December 2026.\n"
+            "On Thursday 12 November 2026 Rs. 1,85,000 left Neeraj's account in two transfers.\n"
+            "He told the bank in writing and the 1930 helpline on Friday 13 November. "
+            "The bank replied on 10 December that an OTP was used.\n"
+        )
+    )
+    assert "cyber_bank_fraud" in i7.case_types
+    assert i7.criminal_regime == "NON_CRIMINAL"
+    assert "ni act" not in i7.regime_explanation.lower()
+    assert i7.transaction_date == date(2026, 11, 12)
+    assert i7.incident_date == date(2026, 11, 12)
+
+    # Case 8: Labour termination — termination date (NOT joining date), no NI Act
+    i8, _ = run_agent1_intake(
+        prompt=(
+            "Case 8 (Hard): Termination from Service\n"
+            "Salim Khan, machine operator, Bhiwadi. Date of consultation: 26 December 2026.\n"
+            "Salim worked from 1 April 2021 at a private factory in Bhiwadi with 120 workers. "
+            "His monthly wage was Rs. 24,000.\n"
+            "On 30 September 2026 he was told by message not to come from the next day.\n"
+        )
+    )
+    assert "labour_termination" in i8.case_types
+    assert i8.criminal_regime == "NON_CRIMINAL"
+    assert "ni act" not in i8.regime_explanation.lower()
+    assert i8.joining_date == date(2021, 4, 1)
+    assert i8.termination_date == date(2026, 9, 30)
+    assert i8.incident_date == date(2026, 9, 30)
+    d8 = _compute_statutory_deadlines(i8)
+    assert any("tenure" in d.status for d in d8)
+
+    # Non-legal academic calendar MUST classify as non_legal!
+    i_cal, _ = run_agent1_intake(
+        prompt=(
+            "Lovely Professional University ACADEMIC CALENDAR FOR SESSION 2026-27 "
+            "[For Batch 2026 of BPT and MPT programs] Freshmen Induction July 28, 2026 "
+            "Mid Term Test-I October 23, 2026 Winter Vacation December 25, 2026."
+        )
+    )
+    assert i_cal.case_types == ["non_legal"]
 
 
 def test_short_prompt_with_pdf_uses_pdf_title_and_ignores_hallucinated_llm_summary(

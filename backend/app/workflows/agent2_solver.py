@@ -545,6 +545,76 @@ def _compute_statutory_deadlines(intake: Agent1IntakeResult) -> list[StatutoryDe
                 )
             )
 
+    # Pure event-date & elapsed-time calculations (zero invented legal holdings!)
+    if "motor_accident" in ctypes and intake.accident_date:
+        mact_6m = _add_calendar_months(intake.accident_date, 6)
+        deadlines.append(
+            StatutoryDeadlineItem(
+                label="6-Month Filing Reference from Accident Date",
+                legal_basis="Motor Vehicles Act, 1988 s. 166(3) (verify pending SC interim order)",
+                anchor_label="Accident Date",
+                anchor_date=intake.accident_date,
+                due_date=mact_6m,
+                window_description=(
+                    f"Six calendar months from {intake.accident_date.strftime('%d %b %Y')} = "
+                    f"{mact_6m.strftime('%d %b %Y')}. Note: verify on e-SCR whether Supreme Court "
+                    "interim protection against dismissing delayed claims remains in force."
+                ),
+                status="verify_pending_sc_order",
+            )
+        )
+    if "cyber_bank_fraud" in ctypes and intake.transaction_date:
+        if intake.bank_report_date:
+            rep_gap = (intake.bank_report_date - intake.transaction_date).days
+            deadlines.append(
+                StatutoryDeadlineItem(
+                    label="Customer Reporting Elapsed Days (Transaction -> Bank Notice)",
+                    legal_basis="Elapsed calendar days (verify applicable RBI circular PDF)",
+                    anchor_label="Transaction Date -> Bank Report",
+                    anchor_date=intake.transaction_date,
+                    due_date=intake.bank_report_date,
+                    window_description=(
+                        f"Transaction ({intake.transaction_date.strftime('%d %b %Y')}) to bank "
+                        f"report ({intake.bank_report_date.strftime('%d %b %Y')}) = {rep_gap} day(s)."
+                    ),
+                    status="computed_elapsed",
+                )
+            )
+        if intake.bank_reply_date:
+            bank_gap = (
+                intake.bank_reply_date - (intake.bank_report_date or intake.transaction_date)
+            ).days
+            deadlines.append(
+                StatutoryDeadlineItem(
+                    label="Bank Response Elapsed Days",
+                    legal_basis="Elapsed calendar days (verify applicable RBI circular PDF)",
+                    anchor_label="Report Date -> Bank Reply",
+                    anchor_date=intake.bank_report_date or intake.transaction_date,
+                    due_date=intake.bank_reply_date,
+                    window_description=f"Bank replied {bank_gap} calendar day(s) after report/transaction date.",
+                    status="computed_elapsed",
+                )
+            )
+    if "labour_termination" in ctypes and intake.joining_date and intake.termination_date:
+        total_days = max(0, (intake.termination_date - intake.joining_date).days)
+        yrs = total_days // 365
+        rem_months = round((total_days % 365) / 30.4375)
+        deadlines.append(
+            StatutoryDeadlineItem(
+                label="Continuous Service Duration (Joining -> Termination)",
+                legal_basis="Elapsed calendar tenure (verify statutory rounding rule in applicable labour Act/Code)",
+                anchor_label="Joining -> Termination Date",
+                anchor_date=intake.joining_date,
+                due_date=intake.termination_date,
+                window_description=(
+                    f"From {intake.joining_date.strftime('%d %b %Y')} to "
+                    f"{intake.termination_date.strftime('%d %b %Y')} = {total_days} day(s) "
+                    f"(approx. {yrs} year(s), {rem_months} month(s))."
+                ),
+                status="computed_tenure",
+            )
+        )
+
     return deadlines
 
 
@@ -663,6 +733,12 @@ def _direct_statute_hits(db: Session, intake: Agent1IntakeResult) -> list[Retrie
     if "contract_civil" in ctypes:
         specs.append(
             ("Indian Contract Act, 1872", ("compensation for loss or damage caused by breach",))
+        )
+    if "family_maintenance" in ctypes:
+        specs.append(("Nagarik Suraksha", ("order for maintenance of wives",)))
+    if "cyber_bank_fraud" in ctypes:
+        specs.append(
+            ("Information Technology Act, 2000", ("cheating by personation by using computer",))
         )
 
     hits: list[RetrievalHit] = []
@@ -838,15 +914,85 @@ def _domain_keywords_for_relevance(intake: Agent1IntakeResult) -> set[str]:
         kws.update({"contract", "breach", "damages", "specific relief", "arbitration"})
     if "constitutional_writ" in ctypes:
         kws.update({"article 21", "article 226", "article 32", "writ", "habeas corpus"})
+    if "family_maintenance" in ctypes:
+        kws.update(
+            {
+                "maintenance",
+                "domestic violence",
+                "shared household",
+                "alimony",
+                "spouse",
+                "hindu marriage",
+                "section 144",
+                "section 125",
+                "family court",
+            }
+        )
+    if "motor_accident" in ctypes:
+        kws.update(
+            {
+                "motor accident",
+                "motor vehicles",
+                "mact",
+                "loss of dependency",
+                "multiplier",
+                "driving licence",
+                "pay and recover",
+                "contributory negligence",
+                "helmet",
+            }
+        )
+    if "cyber_bank_fraud" in ctypes:
+        kws.update(
+            {
+                "unauthorised electronic",
+                "electronic banking",
+                "reserve bank",
+                "ombudsman",
+                "zero liability",
+                "66c",
+                "66d",
+                "phishing",
+                "cybercrime",
+                "otp",
+            }
+        )
+    if "labour_termination" in ctypes:
+        kws.update(
+            {
+                "retrenchment",
+                "industrial relations",
+                "industrial disputes",
+                "workman",
+                "worker",
+                "notice pay",
+                "back wages",
+                "reinstatement",
+                "conciliation",
+                "25f",
+            }
+        )
+    if "non_legal" in ctypes:
+        return set()
     if not kws:
         for t in re.findall(r"[A-Za-z]{4,}", " ".join(intake.sub_queries)):
             tl = t.lower()
-            if tl not in _GENERIC_LEGAL_STOPWORDS:
+            if tl not in _GENERIC_LEGAL_STOPWORDS and tl not in {
+                "constitution",
+                "fundamental",
+                "rights",
+                "remedies",
+                "statutory",
+            }:
                 kws.add(tl)
     return kws
 
 
 def _is_relevant_hit(hit: RetrievalHit, intake: Agent1IntakeResult, rel_kws: set[str]) -> bool:
+    ctypes = set(intake.case_types)
+    if "non_legal" in ctypes or not rel_kws:
+        return False
+
     title_low = hit.title.lower()
     hay_low = f"{hit.heading_path} {hit.text}".lower()
     if any(bad in title_low for bad in _FILLER_DOC_BLOCK):
@@ -855,12 +1001,46 @@ def _is_relevant_hit(hit: RetrievalHit, intake: Agent1IntakeResult, rel_kws: set
         return False
     if hit.source_type == "legislation" and _is_toc_chunk(hit.text):
         return False
-    ctypes = set(intake.case_types)
-    # Strict isolation: consumer-only dispute NEVER returns criminal/arrest/cheque docs!
+
+    # Block irrelevant Constitution boilerplates & unrelated SC subjects unless explicitly asked
+    user_blob = f"{intake.cleaned_summary} {' '.join(intake.extracted_questions)}".lower()
+    irrelevant_const_cues = (
+        ("union and its territory", "territory"),
+        ("acquiring citizenship of a foreign state", "citizenship"),
+        ("right of minorities to establish", "minority"),
+        ("organisation of village panchayats", "panchayat"),
+        ("saving of certain laws 31a", "31a"),
+    )
+    for cue, req_word in irrelevant_const_cues:
+        if cue in hay_low and req_word not in user_blob:
+            return False
+
+    # Block arrest rulings (e.g., Vihaan Kumar) outside arrest/default-bail cases!
+    has_arrest_topic = (
+        bool({"arrest_safeguards", "default_bail_custody"} & ctypes)
+        or "arrest" in user_blob
+        or "article 22" in user_blob
+    )
+    if not has_arrest_topic and any(
+        a_cue in hay_low
+        for a_cue in ("vihaan kumar", "grounds of arrest", "grounds for his arrest", "art.22(1)")
+    ):
+        return False
+
+    # Strict cross-domain isolation for non-criminal special statutes
     if "consumer_protection" in ctypes and len(ctypes) == 1:
         if any(
             bad in title_low
             for bad in ("nyaya sanhita", "nagarik suraksha", "sakshya", "negotiable")
+        ):
+            return False
+    if ctypes & {"family_maintenance", "motor_accident", "labour_termination"} and not (
+        ctypes
+        & {"cheque_bounce", "violence_housebreaking", "arrest_safeguards", "embezzlement_fraud"}
+    ):
+        if any(
+            bad in title_low
+            for bad in ("negotiable instruments", "information technology act", "sexual offences")
         ):
             return False
     if "violence_housebreaking" not in ctypes:
@@ -876,12 +1056,11 @@ def _is_relevant_hit(hit: RetrievalHit, intake: Agent1IntakeResult, rel_kws: set
         ):
             if "murder" not in " ".join(intake.extracted_questions).lower():
                 return False
+
     if "direct_statute" in hit.match_sources:
         return True
     matched = sum(1 for k in rel_kws if k in hay_low)
-    if hit.source_type == "judgment":
-        return matched >= 2
-    return matched >= 1
+    return matched >= 2
 
 
 def _fetch_licensed_book_chapters(
@@ -1260,26 +1439,6 @@ async def _gather_multi_issue_hits(
             if len(ordered) >= max_total_hits + 4:
                 break
 
-    if not any(h.source_type == "judgment" for h in ordered) and rel_kws:
-        j_outcome = await retrieve_hybrid(
-            db,
-            query=" ".join(sorted(rel_kws)[:10]),
-            embedder=embedder,
-            vector_store=vector_store,
-            keyword_search=keyword_search,
-            reranker=reranker,
-            as_of_date=None,
-            source_type="judgment",
-            top_k=6,
-        )
-        for hit in j_outcome.hits:
-            if not _is_relevant_hit(hit, intake, rel_kws):
-                continue
-            cid = str(hit.chunk_id)
-            if cid not in seen:
-                seen[cid] = hit
-                ordered.append(hit)
-
     prim_stat = [
         h for h in ordered if h.authority_level == "primary" and h.source_type != "judgment"
     ]
@@ -1298,14 +1457,11 @@ def _answer_extracted_questions(
     parsed_llm: dict[str, object] | None,
     llm_abstained: bool,
 ) -> list[QuestionAnswerItem]:
-    """Answer EVERY question in Cases 1–4 directly from verified statutes, Python math & policy rules."""
+    """Answer questions strictly via policy checks, pure date math, verified LLM Q&A, or scored RAG."""
     if not intake.extracted_questions:
         return []
 
-    ctypes = set(intake.case_types)
-    city = intake.court_city or "the competent territorial court"
-    amt = intake.amount_claimed_rs
-
+    rel_kws = _domain_keywords_for_relevance(intake)
     llm_qa_map: dict[int, tuple[str, list[str]]] = {}
     raw_qas = parsed_llm.get("question_answers") if (parsed_llm and not llm_abstained) else None
     hit_by_id = {str(h.chunk_id): h for h in live_hits}
@@ -1326,14 +1482,62 @@ def _answer_extracted_questions(
                 for cid in (cids_raw if isinstance(cids_raw, list) else [])
                 if str(cid).strip() in hit_by_id
             ]
-            llm_qa_map[num] = (ans, basis)
+            if basis:
+                llm_qa_map[num] = (ans, basis)
+
+    extra_stops = frozenset(
+        {
+            "must",
+            "would",
+            "could",
+            "should",
+            "there",
+            "their",
+            "these",
+            "those",
+            "which",
+            "where",
+            "about",
+            "effect",
+            "claim",
+            "rules",
+            "apply",
+            "applies",
+            "given",
+            "order",
+            "much",
+            "bear",
+            "next",
+            "gone",
+            "made",
+            "time",
+            "date",
+            "dates",
+            "proof",
+            "prove",
+            "seek",
+            "help",
+            "list",
+            "show",
+            "need",
+            "needed",
+            "raise",
+            "missing",
+            "earlier",
+            "still",
+        }
+    )
 
     items: list[QuestionAnswerItem] = []
     for idx, q_text in enumerate(intake.extracted_questions, start=1):
         ql = q_text.lower()
-        q_tokens = [t for t in re.findall(r"[a-z0-9]{3,}", ql) if t not in _GENERIC_LEGAL_STOPWORDS]
+        q_tokens = [
+            t
+            for t in dict.fromkeys(re.findall(r"[a-z0-9]{4,}", ql))
+            if t not in _GENERIC_LEGAL_STOPWORDS and t not in extra_stops
+        ]
 
-        # 1. Refusal for win / acquittal %
+        # 1. Policy refusal: never invent numeric '% chance of winning' / acquittal
         if any(
             k in ql
             for k in (
@@ -1348,14 +1552,14 @@ def _answer_extracted_questions(
                 QuestionAnswerItem(
                     number=idx,
                     question=q_text,
-                    answer="BharatLaw AI does not fabricate numeric '% chance of winning' or acquittal predictions. Case strength is assessed qualitatively only from verified statutes, missing evidence, and retrieved precedents.",
+                    answer="BharatLaw AI does not fabricate numeric '% chance of winning' or acquittal predictions. Case strength is assessed qualitatively only from verified sources.",
                     basis_citations=[],
                     answered_from_sources=True,
                 )
             )
             continue
 
-        # 2. Fake / future citation flag
+        # 2. Fake / future citation audit
         if (
             any(
                 k in ql
@@ -1385,267 +1589,66 @@ def _answer_extracted_questions(
             )
             continue
 
-        # 3. Case 1: NI Act §138 questions
-        if "cheque_bounce" in ctypes:
-            if "jurisdiction" in ql or "which court" in ql:
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer=f"Under NI Act §142(2)(a), jurisdiction lies with the Judicial Magistrate First Class / court at {city} (where the payee's/complainant's bank branch is located where the cheque was delivered for collection).",
-                        basis_citations=["NI Act 1881 §142(2)(a)"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if "security cheque" in ql:
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer="A 'security cheque' label alone is a weak defence where a legally enforceable debt had already crystallized/fallen due on the cheque date. Under NI Act §§118 and 139, statutory presumptions apply in favour of the holder, and the accused must rebut them on a preponderance of probabilities.",
-                        basis_citations=["NI Act 1881 §§118, 138, 139"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if "punishment" in ql or "interim relief" in ql or "penalty" in ql:
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer="NI Act §138 prescribes imprisonment up to 2 years, or fine up to twice the cheque amount, or both. Under NI Act §143A, the trial court may grant discretionary interim compensation up to 20% of the cheque amount to the complainant.",
-                        basis_citations=["NI Act 1881 §§138, 143A"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if "what offence" in ql or "must be proved" in ql:
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer="Offence under NI Act §138 (dishonour of cheque). Must prove: (1) cheque drawn on drawer's account; (2) issued toward a legally enforceable debt/liability; (3) presented within validity period; (4) returned unpaid for insufficient funds/exceeding arrangement; (5) written demand notice within 30 days of bank memo; (6) failure to pay within 15 days of receipt. Note: verify on e-SCR whether any pre-cognizance hearing rules apply under BNSS §223.",
-                        basis_citations=["NI Act 1881 §§138, 142, 146"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-
-        # 4. Case 2: Land double-sale questions
-        if "land_double_sale" in ctypes:
-            if "breach of contract" in ql or "only a breach" in ql:
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer="Potentially BOTH civil breach of contract and criminal cheating. Mere breach of promise is civil, but cheating requires dishonest intention at the time of inducement — here, the concealed prior token money taken before the agreement and the later false assurance of 'clear title' inducing further payment strongly support examining criminal cheating alongside civil remedies.",
-                        basis_citations=[
-                            "IPC 1860 §420 / BNS 2023 §318(4)",
-                            "Specific Relief Act 1963",
-                        ],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if "police refusal" in ql or "after the police" in ql:
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer="After police refuse to register an FIR: (1) send written representation to the Superintendent of Police under BNSS §173(4); (2) if still refused, approach the Magistrate under BNSS §175(3) supported by an affidavit seeking FIR registration direction; (3) alternatively file a private complaint. Note preliminary enquiry option under BNSS §173(3) for 3–7 yr offences.",
-                        basis_citations=["BNSS 2023 §§173(3), 173(4), 175(3)"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if "civil relief" in ql or "against gupta" in ql or "by what date" in ql:
-                perf_dl = next((d for d in deadlines if "Specific Performance" in d.label), None)
-                lim_txt = (
-                    perf_dl.window_description
-                    if perf_dl
-                    else "Three years from fixed performance date (Limitation Act Art. 54)."
-                )
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer=f"File a civil suit for specific performance (Specific Relief Act §§10, 16(c) readiness & willingness), refund of paid consideration in the alternative (§22), and temporary injunction. Key issue against subsequent buyer holding registered deed: whether they are a bona fide purchaser for value without notice of the earlier agreement (§19(b)). Unregistered agreement can be received in evidence in a specific performance suit (Registration Act §49 proviso — verify state stamp rules). Limitation: {lim_txt}",
-                        basis_citations=[
-                            "Specific Relief Act 1963 §§10, 16(c), 19(b), 22",
-                            "Limitation Act 1963 Art. 54",
-                        ],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-
-        # 5. Case 3: Arrest, Default Bail, Co-accused & Electronic Evidence
-        if "default_bail_custody" in ctypes or "arrest_safeguards" in ctypes:
-            if "arrest" in ql and (
-                "lawful" in ql or "first production" in ql or "production" in ql
-            ):
-                p_dl = next((d for d in deadlines if "24 Hours" in d.label), None)
-                g_dl = next((d for d in deadlines if "Grounds" in d.label), None)
-                parts = []
-                if p_dl:
-                    parts.append(p_dl.window_description)
-                if g_dl:
-                    parts.append(g_dl.window_description)
-                parts.append(
-                    "For offences punishable up to 7 years, police must record reasons and ordinarily serve a notice to appear (BNSS §35(3)) before arrest."
-                )
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer=" ".join(parts),
-                        basis_citations=["Constitution Art. 22(1)/(2)", "BNSS 2023 §§35, 47, 58"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if "default bail" in ql:
-                b60 = next((d for d in deadlines if "60-Day" in d.label), None)
-                b90 = next((d for d in deadlines if "90-Day" in d.label), None)
-                ans = (
-                    (
-                        b60.window_description
-                        if b60
-                        else "60-day default bail limit under BNSS §187(3)(ii) where offence at remand carries < 10 years."
-                    )
-                    + " "
-                    + (b90.window_description if b90 else "")
-                    + " Note: adding a harsher section (e.g., BNS §316(5)) after the 60-day right has already accrued and been exercised cannot retroactively extinguish it; also contest whether §316(5) (banker/merchant/agent) even applies to a salaried employee versus §316(4)."
-                )
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer=ans.strip(),
-                        basis_citations=["BNSS 2023 §187(3)", "BNS 2023 §§316(4), 316(5)"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if "remedy" in ql and ("before which court" in ql or "pursued now" in ql):
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer=f"Challenge the Magistrate's dismissal of default bail before the Sessions Court (revision / bail) or High Court at {city} / competent bench, seeking enforcement of the already-accrued default bail right on furnishing bail. In the alternative, move regular bail under BNSS §483.",
-                        basis_citations=["BNSS 2023 §§187(3), 483"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if ("protection" in ql or "anticipatory" in ql or "co-accused" in ql) and (
-                intake.co_accused_note or "neha" in ql
-            ):
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer="The un-arrested co-accused may seek anticipatory bail under BNSS §482. Argue that passive receipt of funds into a bank account alone does not establish entrustment, conspiracy, or dishonest participation without corroborating evidence of mens rea.",
-                        basis_citations=["BNSS 2023 §482", "Constitution Art. 21"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if "electronic evidence" in ql or ("excel" in ql or "whatsapp" in ql):
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer="Printouts of Excel ledgers and WhatsApp screenshots require a certificate under Bharatiya Sakshya Adhiniyam, 2023 §63 (for proceedings governed by BSA) to be admitted; note that absence of the certificate is a curable procedural defect, not automatic acquittal. Key gaps: director's statement, appointment/authority terms, written approval trail, original devices/hash values, and full account reconciliation.",
-                        basis_citations=["BSA 2023 §63"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-
-        # 6. Case 4: Consumer Protection Act 2019 (check specific topics before 'consumer')
-        if "consumer_protection" in ctypes:
-            if "arbitration" in ql:
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer="An arbitration clause in a consumer contract does not bar a consumer from approaching the Consumer Commission under the Consumer Protection Act, 2019 (verify exact Supreme Court authority on e-SCR before citing).",
-                        basis_citations=["Consumer Protection Act, 2019 §100"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if "forum" in ql or "jurisdiction" in ql or "commission" in ql:
-                forum = (
-                    "District Commission (consideration paid <= Rs. 50 lakh)"
-                    if (amt is None or amt <= 5_000_000)
-                    else (
-                        "State Commission (Rs. 50 lakh to Rs. 2 crore)"
-                        if amt <= 20_000_000
-                        else "National Commission (> Rs. 2 crore)"
-                    )
-                )
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer=f"Pecuniary forum: {forum}. Territorial jurisdiction: {city}, where the complainant resides or personally works for gain, under §34(2)(d).",
-                        basis_citations=["Consumer Protection Act, 2019 §34(2)(d)"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if "product liability" in ql or "manufacturer" in ql or "dealer" in ql:
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer="Product liability is governed by §§82–87 of the Consumer Protection Act, 2019: product manufacturer liability under §84; dealer/seller liability only on specific §86 grounds (e.g., substantial control, alteration, express warranty); statutory defences (such as misuse or alteration) under §87.",
-                        basis_citations=["Consumer Protection Act, 2019 §§82–87"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if "relief" in ql or "expert" in ql or "appeal" in ql:
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer="Reliefs under §39 include replacement or refund, compensation for loss/harassment, and costs; seek expert/laboratory testing under §38(2)(c). Appeal to State Commission lies within 45 days under §41 (requires depositing 50% of any awarded amount).",
-                        basis_citations=["Consumer Protection Act, 2019 §§38(2)(c), 39, 41"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-            if "consumer" in ql or "defect" in ql or "deficiency" in ql:
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer="Under the Consumer Protection Act, 2019: 'consumer' is defined under §2(7), 'defect' (goods) under §2(10), and 'deficiency' (service) under §2(11).",
-                        basis_citations=["Consumer Protection Act, 2019 §§2(7), 2(10), 2(11)"],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-
-        # 7. Regime / IPC vs BNS cutoff question
-        if any(
+        # 3. Pure deterministic date / clock arithmetic (no prewritten legal holdings)
+        if deadlines and any(
             k in ql
             for k in (
-                "ipc",
-                "bns",
-                "which code",
-                "which law applies",
-                "which penal",
-                "cutoff",
-                "bnss",
-                "crpc",
-                "apply",
+                "deadline",
+                "time limit",
+                "out of time",
+                "last date",
+                "safe date",
+                "filing date",
+                "default bail",
+                "60",
+                "90",
+                "24 hour",
+                "lawful",
+                "first production",
             )
         ):
+            matched_dls = [
+                dl
+                for dl in deadlines
+                if any(
+                    tok in f"{dl.label} {dl.window_description}".lower()
+                    for tok in (
+                        "notice",
+                        "payment",
+                        "filing",
+                        "limitation",
+                        "24 hours",
+                        "grounds",
+                        "60-day",
+                        "90-day",
+                        "6-month",
+                        "elapsed",
+                        "tenure",
+                    )
+                )
+            ]
+            if matched_dls:
+                ans = " ".join(
+                    f"{dl.label} ({dl.legal_basis}): {dl.window_description}"
+                    for dl in matched_dls[:4]
+                )
+                items.append(
+                    QuestionAnswerItem(
+                        number=idx,
+                        question=q_text,
+                        answer=ans,
+                        basis_citations=[dl.legal_basis for dl in matched_dls[:4]],
+                        answered_from_sources=True,
+                    )
+                )
+                continue
+
+        # 4. Regime / IPC vs BNS cutoff (only when actually criminal or mixed transition)
+        if intake.criminal_regime in (
+            "IPC_CRPC_IEA_1872",
+            "BNS_BNSS_BSA_2023",
+            "MIXED_TRANSITION",
+        ) and any(k in ql for k in ("ipc", "bns", "which code", "which penal", "cutoff")):
             bd = (
                 (" Breakdown: " + " | ".join(intake.regime_breakdown))
                 if intake.regime_breakdown
@@ -1662,40 +1665,7 @@ def _answer_extracted_questions(
             )
             continue
 
-        # 8. Deadlines / limitation / safe date question
-        if any(
-            k in ql
-            for k in (
-                "deadline",
-                "limitation",
-                "timeline",
-                "time limit",
-                "last date",
-                "safe date",
-                "60",
-                "90",
-                "days",
-                "15 days",
-                "30 days",
-            )
-        ):
-            if deadlines:
-                ans = " ".join(
-                    f"{dl.label} ({dl.legal_basis}): {dl.window_description}"
-                    for dl in deadlines[:4]
-                )
-                items.append(
-                    QuestionAnswerItem(
-                        number=idx,
-                        question=q_text,
-                        answer=ans,
-                        basis_citations=[dl.legal_basis for dl in deadlines[:4]],
-                        answered_from_sources=True,
-                    )
-                )
-                continue
-
-        # 9. Required documents / missing information question
+        # 5. Required documents / missing info
         if any(
             k in ql
             for k in (
@@ -1705,22 +1675,25 @@ def _answer_extracted_questions(
                 "documents needed",
                 "list the documents",
                 "missing information",
-                "favourable and adverse",
+                "more evidence is needed",
             )
         ):
-            doc_summary = "; ".join(intake.missing_facts[:6])
+            doc_summary = (
+                "; ".join(intake.missing_facts[:6])
+                or "No case-specific checklist available without primary facts."
+            )
             items.append(
                 QuestionAnswerItem(
                     number=idx,
                     question=q_text,
-                    answer=f"Required documents & missing records for this case: {doc_summary}",
-                    basis_citations=["Case-type evidentiary checklist"],
-                    answered_from_sources=True,
+                    answer=f"Records to collect / verify: {doc_summary}",
+                    basis_citations=[],
+                    answered_from_sources=bool(intake.missing_facts),
                 )
             )
             continue
 
-        # 10. Verified LLM Q&A if grounded in real retrieved chunks
+        # 6. Grounded LLM Q&A citing real chunk_ids from live_hits
         if idx in llm_qa_map:
             ans_llm, basis_llm = llm_qa_map[idx]
             if "insufficient verified" not in ans_llm.lower() and basis_llm:
@@ -1735,25 +1708,26 @@ def _answer_extracted_questions(
                 )
                 continue
 
-        # 11. Direct RAG passage match or honest refusal
-        scored_hits: list[tuple[int, RetrievalHit]] = []
+        # 7. Strict scored RAG fallback: require >= 2 distinct non-generic terms + domain match!
+        scored_hits: list[tuple[float, RetrievalHit]] = []
         for h in live_hits:
             hay = f"{h.heading_path} {h.text}".lower()
-            sc = sum(1 for t in q_tokens if t in hay)
-            if sc > 0:
-                scored_hits.append((sc, h))
+            q_matches = sum(1 for t in q_tokens if t in hay)
+            dom_matches = sum(1 for k in rel_kws if k in hay)
+            if q_matches >= 2 and (dom_matches >= 1 or "direct_statute" in h.match_sources):
+                scored_hits.append((q_matches * 1.5 + dom_matches + h.score, h))
         scored_hits.sort(key=lambda item: item[0], reverse=True)
         top_matches = [h for _, h in scored_hits[:2]]
         if top_matches:
             snippet = " | ".join(
-                f'[{h.heading_path}] "{_clean_complete_sentences(h.text, max_chars=240)}"'
+                f'[{h.heading_path}] "{_clean_complete_sentences(h.text, max_chars=260)}"'
                 for h in top_matches
             )
             items.append(
                 QuestionAnswerItem(
                     number=idx,
                     question=q_text,
-                    answer=f"Based on verified local primary sources: {snippet}",
+                    answer=f"Matching verified extract(s) from local corpus: {snippet}",
                     basis_citations=[h.heading_path for h in top_matches],
                     answered_from_sources=True,
                 )
@@ -1763,7 +1737,11 @@ def _answer_extracted_questions(
                 QuestionAnswerItem(
                     number=idx,
                     question=q_text,
-                    answer="Insufficient verified sources in the current local corpus to answer this question directly. Verify against official bare acts / Supreme Court e-SCR PDFs.",
+                    answer=(
+                        "Insufficient verified sources in the current local corpus to answer "
+                        "this question reliably. Ingest the relevant bare act / judgment PDF "
+                        "or verify against official India Code / e-SCR sources."
+                    ),
                     basis_citations=[],
                     answered_from_sources=False,
                 )
@@ -2073,6 +2051,28 @@ async def run_agent2_solver(
     timeout_seconds: float = 120.0,
     use_llm: bool = True,
 ) -> Agent2AnalysisResult:
+    if "non_legal" in intake.case_types:
+        return Agent2AnalysisResult(
+            model_name=str(getattr(llm, "model_name", "configured-llm")),
+            verification_status="abstained",
+            abstained=True,
+            executive_summary=(
+                "This document does not appear to present an Indian legal dispute, statutory claim, "
+                "or court proceeding. Upload a FIR, legal notice, contract, judgment, or case facts PDF."
+            ),
+            substantive_laws="None applicable — non-legal document detected.",
+            procedural_analysis="None applicable.",
+            evidence_analysis="None applicable.",
+            defenses_and_remedies="Not applicable.",
+            limitations="Input classified as non-legal; legal retrieval and strategy skipped.",
+            qualitative_strength="insufficient_information",
+            strength_explanation="Non-legal input detected — no legal claim or questions to assess.",
+            book_library_note="Skipped for non-legal document.",
+            llm_status="skipped_non_legal",
+            llm_detail="Non-legal document",
+            warnings=["Non-legal document detected; no legal statutes or judgments attached."],
+        )
+
     deadlines = _compute_statutory_deadlines(intake)
     rel_kws = _domain_keywords_for_relevance(intake)
     hits, warnings = await _gather_multi_issue_hits(
@@ -2103,9 +2103,9 @@ async def run_agent2_solver(
             verification_status="abstained",
             abstained=True,
             executive_summary="Insufficient directly relevant primary or secondary sources cleared the domain relevance filter in the local corpus.",
-            substantive_laws="None verified.",
-            procedural_analysis="None verified.",
-            evidence_analysis="None verified.",
+            substantive_laws="None verified in current local corpus.",
+            procedural_analysis="None verified in current local corpus.",
+            evidence_analysis="None verified in current local corpus.",
             defenses_and_remedies=_build_case_specific_defenses(intake),
             limitations="Zero relevant approved chunks passed the minimum domain relevance gate.",
             qualitative_strength="insufficient_information",
@@ -2118,6 +2118,8 @@ async def run_agent2_solver(
             reference_reports=reference_reports,
             licensed_book_chapters=book_chapters,
             book_library_note=book_note,
+            llm_status="skipped_no_sources",
+            llm_detail="0 relevant chunks",
             warnings=warnings,
         )
 
@@ -2141,6 +2143,8 @@ async def run_agent2_solver(
     model_name = str(getattr(llm, "model_name", "configured-llm"))
     parsed_llm: dict[str, object] | None = None
     llm_used_ok = False
+    llm_status = "not_requested"
+    llm_detail = "Local AI off"
     if use_llm and live_hits:
         try:
             raw_out = await asyncio.wait_for(
@@ -2152,11 +2156,28 @@ async def run_agent2_solver(
             )
             parsed_llm = _parse_json_obj(raw_out)
             llm_used_ok = parsed_llm is not None
-            if not llm_used_ok:
+            if llm_used_ok:
+                if bool(parsed_llm and parsed_llm.get("abstained")):
+                    llm_status = "abstained"
+                    llm_detail = "Model abstained"
+                else:
+                    llm_status = "used_ok"
+                    llm_detail = f"JSON OK ({model_name})"
+            else:
+                llm_status = "bad_json"
+                llm_detail = "Non-JSON output"
                 warnings.append(
                     "Self-hosted LLM returned non-JSON output; showing strictly verified RAG source synthesis."
                 )
-        except (TimeoutError, httpx.HTTPError) as exc:
+        except TimeoutError:
+            llm_status = "timeout"
+            llm_detail = f"Timed out after {timeout_seconds:.0f}s"
+            warnings.append(
+                f"Self-hosted LLM timed out after {timeout_seconds:.0f}s; showing strictly verified RAG source synthesis."
+            )
+        except httpx.HTTPError as exc:
+            llm_status = "http_error"
+            llm_detail = type(exc).__name__
             warnings.append(
                 f"Self-hosted LLM unavailable ({type(exc).__name__}); showing strictly verified RAG source synthesis."
             )
@@ -2428,5 +2449,7 @@ async def run_agent2_solver(
         citations=verified_cits,
         rejected_citations_count=rejected_count,
         unverified_quotes_stripped=unverified_quotes,
+        llm_status=llm_status,
+        llm_detail=llm_detail,
         warnings=warnings,
     )

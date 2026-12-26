@@ -20,8 +20,13 @@ CaseType = Literal[
     "arrest_safeguards",
     "consumer_protection",
     "land_double_sale",
+    "family_maintenance",
+    "motor_accident",
+    "cyber_bank_fraud",
+    "labour_termination",
     "contract_civil",
     "constitutional_writ",
+    "non_legal",
     "general",
 ]
 
@@ -95,6 +100,14 @@ class Agent1IntakeResult(BaseModel):
     agreement_date: date | None = None
     performance_due_date: date | None = None
     police_refusal_date: date | None = None
+    marriage_date: date | None = None
+    separation_date: date | None = None
+    accident_date: date | None = None
+    transaction_date: date | None = None
+    bank_report_date: date | None = None
+    bank_reply_date: date | None = None
+    joining_date: date | None = None
+    termination_date: date | None = None
     payment_events: list[str] = Field(default_factory=list)
     amount_claimed_rs: int | None = None
     court_city: str | None = None
@@ -204,6 +217,8 @@ class Agent2AnalysisResult(BaseModel):
     citations: list[WorkflowCitation] = Field(default_factory=list)
     rejected_citations_count: int = 0
     unverified_quotes_stripped: int = 0
+    llm_status: str = "not_requested"
+    llm_detail: str = ""
     warnings: list[str] = Field(default_factory=list)
 
 
