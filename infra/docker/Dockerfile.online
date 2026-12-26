@@ -1,0 +1,62 @@
+# Single-container same-origin Online Mode image for Render, Railway, Fly.io, or Cloud Run.
+# Serves BOTH the React Website/UI and /api/v1/* on one HTTPS origin so HttpOnly SameSite=Lax
+# session cookies and CSRF tokens work seamlessly without CORS weakening.
+
+FROM node:22-alpine AS frontend-builder
+
+WORKDIR /build
+
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN npm ci
+
+COPY frontend/ ./
+
+ARG VITE_API_BASE_URL=/api/v1
+ARG VITE_REPO_URL=https://github.com/mukundkhandelwal463/Law_AI
+ARG VITE_DESKTOP_RELEASES_URL=https://github.com/mukundkhandelwal463/Law_AI/releases/latest
+ARG VITE_MODEL_DOWNLOAD_URL=
+
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
+    VITE_REPO_URL=$VITE_REPO_URL \
+    VITE_DESKTOP_RELEASES_URL=$VITE_DESKTOP_RELEASES_URL \
+    VITE_MODEL_DOWNLOAD_URL=$VITE_MODEL_DOWNLOAD_URL
+
+RUN npm run build
+
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    SERVE_STATIC_DIR=/app/static \
+    PORT=8000
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq5 \
+    tesseract-ocr \
+    tesseract-ocr-eng \
+    tesseract-ocr-hin \
+    fonts-lohit-deva \
+    fonts-noto-core \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements.txt ./
+RUN pip install --upgrade pip && pip install -r requirements.txt
+
+COPY backend/app ./app
+COPY backend/migrations ./migrations
+COPY backend/alembic.ini ./alembic.ini
+COPY backend/pyproject.toml ./pyproject.toml
+COPY --from=frontend-builder /build/dist ./static
+
+RUN mkdir -p /app/data/local_storage /app/data/offline \
+    && useradd --create-home --shell /bin/bash bharatlaw \
+    && chown -R bharatlaw:bharatlaw /app
+
+USER bharatlaw
+
+EXPOSE 8000
+
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

@@ -94,10 +94,12 @@ def create_app() -> FastAPI:
     register_exception_handlers(application)
     application.include_router(api_router, prefix=settings.API_V1_PREFIX)
 
-    # Optional same-origin SPA serving strictly for the standalone Tauri 2 offline desktop window
-    desktop_static_raw = os.environ.get("DESKTOP_STATIC_DIR", "").strip()
-    if settings.APP_MODE == "offline" and desktop_static_raw:
-        static_root = Path(desktop_static_raw).resolve()
+    # Optional same-origin SPA serving for Tauri 2 offline desktop or single-container online deploy
+    static_dir_raw = os.environ.get("SERVE_STATIC_DIR", "").strip() or (
+        os.environ.get("DESKTOP_STATIC_DIR", "").strip() if settings.APP_MODE == "offline" else ""
+    )
+    if static_dir_raw:
+        static_root = Path(static_dir_raw).resolve()
         index_html = static_root / "index.html"
         assets_dir = static_root / "assets"
         if index_html.exists():
@@ -105,11 +107,11 @@ def create_app() -> FastAPI:
                 application.mount(
                     "/assets",
                     StaticFiles(directory=str(assets_dir)),
-                    name="desktop_assets",
+                    name="spa_assets",
                 )
 
             @application.get("/{full_path:path}", include_in_schema=False)
-            def serve_desktop_spa(full_path: str) -> Response:
+            def serve_spa(full_path: str) -> Response:
                 if full_path.startswith("api/") or full_path == "metrics":
                     return Response(status_code=404)
                 candidate = (static_root / full_path).resolve()

@@ -7,6 +7,7 @@ import {
   ArrowUp,
   Check,
   FolderLock,
+  Globe,
   Laptop,
   LayoutDashboard,
   Library,
@@ -45,6 +46,7 @@ const primaryNav = [
 ];
 
 const systemNav = [
+  { to: "/website", label: "Website & Online", icon: Globe },
   { to: "/offline", label: "Offline App", icon: Laptop },
   { to: "/status", label: "System Readiness", icon: Activity },
   { to: "/privacy", label: "Privacy & DPDP", icon: Shield },
@@ -573,6 +575,9 @@ export function Layout({ children }: LayoutProps) {
               Research aid only — not legal advice · Self-hosted open-weight models · No external LLM APIs
             </p>
             <div className="flex gap-4">
+              <Link to="/website" className="hover:text-[var(--text-primary)]">
+                Website
+              </Link>
               <Link to="/status" className="hover:text-[var(--text-primary)]">
                 Readiness
               </Link>

@@ -75,7 +75,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secret(self) -> "Settings":
-        """Reject placeholder or weak secrets outside development/test."""
+        """Normalize Postgres URLs for psycopg3 and reject weak secrets in staging/prod."""
+        if self.DATABASE_URL.startswith("postgres://"):
+            self.DATABASE_URL = "postgresql+psycopg://" + self.DATABASE_URL[len("postgres://") :]
+        elif self.DATABASE_URL.startswith("postgresql://"):
+            self.DATABASE_URL = "postgresql+psycopg://" + self.DATABASE_URL[len("postgresql://") :]
         if self.APP_ENV in ("staging", "production"):
             if len(self.SECRET_KEY) < 32 or self.SECRET_KEY.startswith("dev-only"):
                 raise ValueError(

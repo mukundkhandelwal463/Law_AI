@@ -1,0 +1,42 @@
+# Version control & local environments
+.git
+.github
+.venv
+venv
+__pycache__
+*.py[cod]
+*.egg-info
+.pytest_cache
+.mypy_cache
+.ruff_cache
+frontend/node_modules
+frontend/dist
+frontend/*.tsbuildinfo
+
+# Desktop build artifacts & binaries
+desktop/src-tauri/target
+desktop/src-tauri/binaries
+
+# Private data, local databases, downloads & model artifacts (NEVER copy into images)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.zip
+*.tar
+*.tar.gz
+*.gguf
+*.safetensors
+*.bin
+*.pdf
+.env
+.env.*
+!.env.example
+data/offline
+data/local_storage
+Amendments
+Constitution
+IndiaCode_Acts
+actDowload.py
+ml/outputs
+scratch

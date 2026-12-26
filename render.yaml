@@ -1,0 +1,68 @@
+# Render Blueprint for single-origin BharatLaw AI Website + Online Mode API
+# Deploy from https://dashboard.render.com -> New -> Blueprint -> connect this repo.
+# NOTE: Set PUBLIC_APP_URL and ALLOWED_ORIGINS in the Render dashboard to your exact live
+# https://<service>.onrender.com URL (or custom domain) after first creation.
+
+databases:
+  - name: bharatlaw-db
+    databaseName: bharatlaw
+    user: bharatlaw
+    plan: free
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: bharatlaw-ai
+    runtime: docker
+    plan: free
+    dockerfilePath: ./infra/docker/Dockerfile.online
+    dockerContext: .
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: APP_NAME
+        value: BharatLaw AI
+      - key: APP_MODE
+        value: online
+      - key: APP_ENV
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: OBJECT_STORAGE_BACKEND
+        value: local
+      - key: LOCAL_STORAGE_PATH
+        value: /app/data/local_storage
+      - key: OFFLINE_DATA_DIR
+        value: /app/data/offline
+      - key: INGESTION_RUN_SYNC
+        value: "true"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bharatlaw-db
+          property: connectionString
+      - key: PUBLIC_APP_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: LLM_PROVIDER
+        value: ollama
+      - key: LLM_BASE_URL
+        sync: false
+      - key: LLM_MODEL
+        value: qwen2.5:7b-instruct
+      - key: QDRANT_URL
+        sync: false
+      - key: QDRANT_API_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        value: no-reply@bharatlaw.local

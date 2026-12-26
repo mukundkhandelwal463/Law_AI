@@ -1683,7 +1683,12 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
       expect(screen.getByText(/Download & Run BharatLaw AI Locally/i)).toBeInTheDocument();
       expect(screen.getByText(/Active Mode: OFFLINE/i)).toBeInTheDocument();
       expect(screen.getByText(/local-persistent-json/i)).toBeInTheDocument();
-      expect(screen.getByText(/Download Windows 11 Setup/i)).toBeInTheDocument();
+      expect(screen.getByText(/Download Windows Installer \(\.exe \/ \.msi\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Setup Scripts \(\.zip\)/i)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /Download Windows Installer/i })).toHaveAttribute(
+        "href",
+        "https://github.com/mukundkhandelwal463/Law_AI/releases/latest"
+      );
       expect(screen.getByText(/8–16 GB RAM/i)).toBeInTheDocument();
     });
   });
@@ -1857,6 +1862,81 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
     await waitFor(() => {
       expect(screen.getByText(/Case 3 \(Hard\): Arrest & Default Bail/i)).toBeInTheDocument();
       expect(screen.getByText(/~30\.0 hours exceeded 24-hour rule\./i)).toBeInTheDocument();
+    });
+  });
+
+  it("renders public /website landing page with Online Mode and GitHub Releases download links", async () => {
+    window.history.pushState({}, "", "/website");
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/me")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ code: "unauthenticated", message: "Auth required", request_id: "1" }),
+            { status: 401, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/health")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              status: "ok",
+              app: "BharatLaw AI",
+              version: "0.1.0",
+              environment: "production",
+              timestamp: "2026-12-26T10:00:00Z",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      if (url.endsWith("/system/status")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              app: "BharatLaw AI",
+              version: "0.1.0",
+              edition: "online",
+              offline_ready_architecture: true,
+              llm_mode: "self-hosted (ollama)",
+              corpus_counts: {
+                constitution_articles: 395,
+                legislation_acts: 18,
+                judgments: 481,
+                books: 0,
+              },
+              modules: [],
+              disclosures: [],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(<App queryClient={createQueryClient(false)} />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", {
+          name: /Indian Legal Research & Case Briefs — Online or Fully Offline/i,
+        })
+      ).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /Open Online Workspace/i })).toHaveAttribute(
+        "href",
+        "/assistant"
+      );
+      expect(screen.getByRole("link", { name: /Windows 11 App/i })).toHaveAttribute(
+        "href",
+        "https://github.com/mukundkhandelwal463/Law_AI/releases/latest"
+      );
+      expect(screen.getByRole("link", { name: /Download Ollama for Windows/i })).toHaveAttribute(
+        "href",
+        "https://ollama.com/download/windows"
+      );
+      expect(screen.getByText("481")).toBeInTheDocument();
     });
   });
 });

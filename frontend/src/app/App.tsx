@@ -31,6 +31,7 @@ import { SignupPage } from "../pages/SignupPage";
 import { StatusPage } from "../pages/StatusPage";
 import { TermsPage } from "../pages/TermsPage";
 import { VerifyEmailPage } from "../pages/VerifyEmailPage";
+import { WebsitePage } from "../pages/WebsitePage";
 
 interface AppProps {
   queryClient?: QueryClient;
@@ -46,6 +47,8 @@ export function App({ queryClient }: AppProps) {
           <Layout>
             <Routes>
               <Route path="/" element={<Navigate to="/assistant" replace />} />
+              <Route path="/website" element={<WebsitePage />} />
+              <Route path="/download" element={<Navigate to="/offline" replace />} />
               <Route path="/research" element={<LegalResearchPage />} />
               <Route path="/assistant" element={<AssistantPage />} />
               <Route path="/workflow" element={<Navigate to="/assistant" replace />} />

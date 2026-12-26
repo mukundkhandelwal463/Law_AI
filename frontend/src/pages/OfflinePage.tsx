@@ -5,6 +5,7 @@ import {
   Cpu,
   Database,
   Download,
+  ExternalLink,
   FilePlus2,
   HardDrive,
   KeyRound,
@@ -30,6 +31,11 @@ import {
   uploadLocalCorpusDocument,
 } from "../lib/api";
 import { useAuth } from "../lib/useAuth";
+import {
+  DESKTOP_RELEASES_URL,
+  MODEL_DOWNLOAD_URL,
+  OLLAMA_WINDOWS_URL,
+} from "../lib/links";
 
 export function OfflinePage() {
   const { user, isAdminPanelUser } = useAuth();
@@ -208,15 +214,47 @@ export function OfflinePage() {
 
           <div className="flex flex-col gap-2.5 sm:items-end">
             <a
-              href={getOfflineBundleDownloadUrl()}
-              download="BharatLaw-AI-Windows-Setup.zip"
+              href={DESKTOP_RELEASES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-2 rounded-xl bg-gold-500 px-5 py-3 text-xs font-semibold text-navy-950 shadow-lg transition hover:bg-gold-400"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              Download Windows 11 Setup (.zip)
+              Download Windows Installer (.exe / .msi)
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
+            <div className="flex flex-wrap gap-2 sm:justify-end">
+              <a
+                href={getOfflineBundleDownloadUrl()}
+                download="BharatLaw-AI-Windows-Setup.zip"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-gold-500/40"
+              >
+                <Download className="h-3.5 w-3.5 text-gold-400" aria-hidden="true" />
+                Setup Scripts (.zip)
+              </a>
+              <a
+                href={OLLAMA_WINDOWS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-950/30 px-3 py-1.5 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-950/50"
+              >
+                Get Ollama
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+              {MODEL_DOWNLOAD_URL && (
+                <a
+                  href={MODEL_DOWNLOAD_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gold-500/40 bg-gold-500/10 px-3 py-1.5 text-[11px] font-medium text-gold-300 transition hover:bg-gold-500/20"
+                >
+                  Fine-Tuned .gguf
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                </a>
+              )}
+            </div>
             <span className="text-[11px] text-[var(--text-muted)]">
-              Includes local setup script, launcher, local ID creator &amp; guide
+              GitHub Releases installer (.exe/.msi) + fallback local setup scripts
             </span>
             {data && (
               <span className="rounded-full bg-emerald-950/60 px-3 py-0.5 text-[10px] font-semibold text-emerald-300 ring-1 ring-emerald-500/30">
