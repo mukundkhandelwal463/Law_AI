@@ -118,6 +118,7 @@ async def retrieve_hybrid(
     court_level: str | None = None,
     state: str | None = None,
     top_k: int = 10,
+    min_score: float = 0.0,
     collection: str = DEFAULT_VECTOR_COLLECTION,
 ) -> RetrievalOutcome:
     """Execute hybrid retrieval with RRF fusion, reranking, and primary authority priority."""
@@ -220,9 +221,12 @@ async def retrieve_hybrid(
     for idx, rerank_score in reranked:
         chunk, doc = candidates[idx]
         cid = str(chunk.id)
+        is_exact = "exact" in origins.get(cid, set())
+        if min_score > 0.0 and not is_exact and rerank_score < min_score:
+            continue
         base_rrf = rrf_scores.get(cid, 0.0)
         authority_bonus = 0.25 if chunk.authority_level == "primary" else 0.0
-        exact_bonus = 0.30 if "exact" in origins.get(cid, set()) else 0.0
+        exact_bonus = 0.30 if is_exact else 0.0
         combined = round(rerank_score + base_rrf * 10.0 + authority_bonus + exact_bonus, 4)
 
         cit_label = citation_by_judgment.get(chunk.judgment_id) if chunk.judgment_id else None

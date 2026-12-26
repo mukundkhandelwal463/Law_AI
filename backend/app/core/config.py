@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     EMBEDDING_URL: str = ""
     RERANK_PROVIDER: str = "bge-reranker"
     RERANK_URL: str = ""
+    RETRIEVAL_MIN_SCORE: float = 0.0
 
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
