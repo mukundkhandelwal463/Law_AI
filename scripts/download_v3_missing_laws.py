@@ -103,7 +103,7 @@ V3_TARGETS: tuple[LawTarget, ...] = (
         key="rbi_ebt_2026_2027",
         domain="cyber_banking",
         title="RBI Updated Fraudulent EBT Directions (2026 / 2027)",
-        keywords=("fraudulent ebt", "customer protection", "compensation directions"),
+        keywords=("fraudulent ebt", "customer protection", "compensation directions", "responsible_business_conduct", "13543"),
         official_url="https://www.rbi.org.in/",
         notes="Save official PDF only — verify exact commencement & transition clause from RBI text.",
     ),
