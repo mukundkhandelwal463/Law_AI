@@ -1,9 +1,21 @@
 import { FormEvent, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { ApiClientError, resendVerificationEmail, verifyEmailToken } from "../lib/api";
+import {
+  ApiClientError,
+  fetchOfflineStatus,
+  resendVerificationEmail,
+  verifyEmailToken,
+} from "../lib/api";
 
 export function VerifyEmailPage() {
   const [searchParams] = useSearchParams();
+  const offlineQuery = useQuery({
+    queryKey: ["offlineStatus"],
+    queryFn: fetchOfflineStatus,
+    retry: false,
+  });
+  const isOffline = offlineQuery.data?.app_mode === "offline";
   const initialToken = searchParams.get("token") ?? "";
   const [token, setToken] = useState(initialToken);
   const [resendEmail, setResendEmail] = useState("");
@@ -12,7 +24,7 @@ export function VerifyEmailPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!initialToken) {
+    if (!initialToken || isOffline) {
       return;
     }
     let active = true;
@@ -36,7 +48,7 @@ export function VerifyEmailPage() {
     return () => {
       active = false;
     };
-  }, [initialToken]);
+  }, [initialToken, isOffline]);
 
   async function handleVerify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -62,6 +74,36 @@ export function VerifyEmailPage() {
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Resend failed.");
     }
+  }
+
+  if (isOffline) {
+    return (
+      <div className="mx-auto max-w-md space-y-5 rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+        <div>
+          <h1 className="font-serif text-2xl font-semibold text-navy-900">
+            No Verification Token Needed Offline
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Offline Windows Edition runs completely locally without internet or an email server.
+            Accounts activate automatically when created — just sign in with your email and password.
+          </p>
+        </div>
+        <div className="flex flex-col gap-2.5 sm:flex-row">
+          <Link
+            to="/login"
+            className="flex-1 rounded-lg bg-navy-900 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-navy-800"
+          >
+            Sign In
+          </Link>
+          <Link
+            to="/signup"
+            className="flex-1 rounded-lg border border-navy-800 px-4 py-2.5 text-center text-sm font-medium text-navy-900 hover:bg-slate-50"
+          >
+            Create Account
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   return (

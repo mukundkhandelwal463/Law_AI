@@ -10,12 +10,14 @@ export function SignupPage() {
   const [acceptedNotice, setAcceptedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isLocalAutoVerified, setIsLocalAutoVerified] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
     setSuccessMessage(null);
+    setIsLocalAutoVerified(false);
     setSubmitting(true);
     try {
       const res = await signupAccount({
@@ -26,6 +28,7 @@ export function SignupPage() {
         accepted_online_notice: acceptedNotice,
       });
       setSuccessMessage(res.message);
+      setIsLocalAutoVerified(!res.email_verification_sent || res.delivery_mode === "local_offline");
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError(err.message);
@@ -60,12 +63,21 @@ export function SignupPage() {
           className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
         >
           <p>{successMessage}</p>
-          <p className="mt-2">
-            Already have your verification token?{" "}
-            <Link to="/verify-email" className="font-semibold underline">
-              Verify Email
-            </Link>
-          </p>
+          {isLocalAutoVerified ? (
+            <p className="mt-2">
+              No email or verification token is needed offline.{" "}
+              <Link to="/login" className="font-semibold underline">
+                Sign In Now
+              </Link>
+            </p>
+          ) : (
+            <p className="mt-2">
+              Already have your verification token?{" "}
+              <Link to="/verify-email" className="font-semibold underline">
+                Verify Email
+              </Link>
+            </p>
+          )}
         </div>
       )}
 

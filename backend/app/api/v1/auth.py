@@ -324,11 +324,15 @@ def login(
         )
 
     if user.status == UserStatus.PENDING_VERIFICATION.value:
-        raise AppError(
-            code="email_unverified",
-            message="Please verify your email address before signing in.",
-            status_code=403,
-        )
+        if settings.APP_MODE == "offline":
+            user.status = UserStatus.ACTIVE.value
+            user.email_verified_at = user.email_verified_at or datetime.now(UTC)
+        else:
+            raise AppError(
+                code="email_unverified",
+                message="Please verify your email address before signing in.",
+                status_code=403,
+            )
     if user.status == UserStatus.SUSPENDED.value:
         raise AppError(
             code="account_suspended",
