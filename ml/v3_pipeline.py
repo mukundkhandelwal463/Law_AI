@@ -226,20 +226,48 @@ def chat_ids(tok, messages):
     return tok(text, add_special_tokens=False).input_ids
 
 
-def generate(model, tok, messages, max_new, sample=False):
+def generate_batch(model, tok, msg_list, max_new, sample=False):
     import torch
 
-    ids = torch.tensor([chat_ids(tok, messages)], device=model.device)
-    kw = {"do_sample": True, "temperature": 0.7, "top_p": 0.9} if sample else {"do_sample": False}
-    with torch.no_grad():
-        out = model.generate(
-            input_ids=ids,
-            attention_mask=torch.ones_like(ids),
-            max_new_tokens=max_new,
-            pad_token_id=tok.pad_token_id,
-            **kw,
+    if not msg_list:
+        return []
+    orig_side = tok.padding_side
+    tok.padding_side = "left"
+    try:
+        texts = [
+            tok.apply_chat_template(m, tokenize=False, add_generation_prompt=True) for m in msg_list
+        ]
+        enc = tok(texts, return_tensors="pt", padding=True, add_special_tokens=False)
+        enc = {k: v.to(model.device) for k, v in enc.items()}
+        in_len = enc["input_ids"].shape[1]
+        kw = (
+            {"do_sample": True, "temperature": 0.7, "top_p": 0.9}
+            if sample
+            else {"do_sample": False}
         )
-    return tok.decode(out[0][ids.shape[1] :], skip_special_tokens=True)
+        with torch.no_grad():
+            out = model.generate(
+                **enc,
+                max_new_tokens=max_new,
+                pad_token_id=tok.pad_token_id,
+                use_cache=True,
+                **kw,
+            )
+        return [tok.decode(out[i][in_len:], skip_special_tokens=True) for i in range(len(msg_list))]
+    except torch.cuda.OutOfMemoryError:
+        torch.cuda.empty_cache()
+        if len(msg_list) == 1:
+            raise
+        mid = len(msg_list) // 2
+        return generate_batch(model, tok, msg_list[:mid], max_new, sample) + generate_batch(
+            model, tok, msg_list[mid:], max_new, sample
+        )
+    finally:
+        tok.padding_side = orig_side
+
+
+def generate(model, tok, messages, max_new, sample=False):
+    return generate_batch(model, tok, [messages], max_new, sample=sample)[0]
 
 
 # ---------- 1. generate: teacher writes answers, code keeps only verified ones ----------
@@ -269,123 +297,173 @@ def cmd_generate(a):
     model.eval()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    for split, total in (("train", a.n), ("val", max(50, a.n // 10))):
-        path = out / f"{split}.jsonl"
+    bs = max(1, int(a.batch_size))
+    n_shards = max(1, int(a.num_shards))
+    shard_id = int(a.shard_id)
+    if shard_id < 0 or shard_id >= n_shards:
+        raise SystemExit(f"Invalid shard-id={shard_id} for num-shards={n_shards}")
+    val_total = int(a.val_n) if int(a.val_n) > 0 else max(50, a.n // 10)
+    suffix = f".shard{shard_id}" if n_shards > 1 else ""
+
+    for split, global_total in (("train", a.n), ("val", val_total)):
+        total = (global_total + n_shards - 1) // n_shards
+        path = out / f"{split}{suffix}.jsonl"
         done = len(read_jsonl(path)) if path.exists() else 0  # resumable
         kept, tries, t0 = done, 0, time.time()
+        last_log = done
         with path.open("a", encoding="utf-8") as f:
             while kept < total and tries < total * 4:
-                tries += 1
-                r = random.Random(f"{a.seed}-{split}-{done}-{tries}")
-                mode = "case" if r.random() < 0.5 else "chat"
-                abstain = r.random() < 0.2
-                pool = splits[split]
-                doc = docs[r.choice(pool)]
-                i = r.randrange(len(doc))
-                gold = doc[i : i + (r.choice([1, 2]) if mode == "case" else 1)]
-                n_q = len(gold) if mode == "case" else 1
-                others = [n for n in pool if doc_key(gold[0]) != n]
-                noise = (
-                    [r.choice(docs[r.choice(others)]) for _ in range(r.choice([0, 1, 2]))]
-                    if others
-                    else []
-                )
-                ask = generate(
-                    model,
-                    tok,
-                    [
-                        {
-                            "role": "user",
-                            "content": (
-                                f"Write {n_q} different realistic question(s) an Indian client or law student would ask "
-                                "that the passage(s) below answer. Use plain language, do not mention 'the passage', and "
-                                'return only JSON: {"questions": ["..."], "facts": "two sentences of case facts"}\n\n'
-                                + "\n\n".join(c["text"][:620] for c in gold)
-                            ),
-                        }
-                    ],
-                    300,
-                    sample=True,
-                )
-                q = parse_json(ask) or {}
-                qs = (
-                    [str(x) for x in q.get("questions", []) if str(x).strip()][:n_q]
-                    if isinstance(q.get("questions"), list)
-                    else []
-                )
-                if len(qs) != n_q:
-                    continue
-                if abstain:
-                    # Hard negative: sources are present but do NOT answer the question.
-                    if not others:
-                        continue
-                    shown = [r.choice(docs[r.choice(others)]) for _ in range(r.choice([1, 2, 3]))]
-                else:
-                    shown = gold + noise
-                r.shuffle(shown)
-                shown = list({c["id"]: c for c in shown}.values())
-                facts = str(q.get("facts", ""))
-                prompt = user_prompt(mode, qs, shown, facts, r, r.random() < 0.05)
-                sources = {
-                    c["id"]: (c["text"][:620] if mode == "case" else c["text"]) for c in shown
-                }
-                meta = {
-                    "mode": mode,
-                    "should_abstain": abstain,
-                    "sources": sources,
-                    "n_questions": n_q,
-                }
-                if abstain:
-                    msg = "The retrieved sources do not contain verified authority that answers this."
-                    obj = {
-                        "abstained": True,
-                        "citations": [],
-                        **{
-                            k: "Not available in the retrieved sources."
-                            for k in (CHAT_KEYS if mode == "chat" else CASE_KEYS)
-                        },
-                    }
-                    obj["direct_answer" if mode == "chat" else "executive_summary"] = msg
-                    if mode == "case":
-                        obj["question_answers"] = [
-                            {"number": j, "answer": msg, "chunk_ids": []} for j in range(1, n_q + 1)
-                        ]
-                    answer = json.dumps(obj, ensure_ascii=False)
-                else:
-                    extra = (
-                        "\nquestion_answers needs one entry per question." if mode == "case" else ""
+                cur_bs = min(bs, total - kept)
+                specs = []
+                q_msgs = []
+                for _ in range(cur_bs):
+                    tries += 1
+                    r = random.Random(f"{a.seed}-s{shard_id}-{split}-{done}-{tries}")
+                    mode = "case" if r.random() < 0.5 else "chat"
+                    abstain = r.random() < 0.2
+                    pool = splits[split]
+                    doc = docs[r.choice(pool)]
+                    i = r.randrange(len(doc))
+                    gold = doc[i : i + (r.choice([1, 2]) if mode == "case" else 1)]
+                    n_q = len(gold) if mode == "case" else 1
+                    others = [n for n in pool if doc_key(gold[0]) != n]
+                    noise = (
+                        [r.choice(docs[r.choice(others)]) for _ in range(r.choice([0, 1, 2]))]
+                        if others
+                        else []
                     )
-                    answer = generate(
-                        model,
-                        tok,
+                    q_msgs.append(
                         [
-                            {"role": "system", "content": systems[mode]},
                             {
                                 "role": "user",
-                                "content": prompt
-                                + "\nExplain in your own words what the law means "
-                                "for each question, then cite short verbatim quotes."
-                                + extra,
-                            },
-                        ],
-                        900,
+                                "content": (
+                                    f"Write {n_q} different realistic question(s) an Indian client or law student would ask "
+                                    "that the passage(s) below answer. Use plain language, do not mention 'the passage', and "
+                                    'return only JSON: {"questions": ["..."], "facts": "two sentences of case facts"}\n\n'
+                                    + "\n\n".join(c["text"][:620] for c in gold)
+                                ),
+                            }
+                        ]
                     )
-                    if check(answer, meta):
+                    specs.append((r, mode, abstain, gold, n_q, others, noise))
+
+                asks = generate_batch(model, tok, q_msgs, int(a.max_q_tokens), sample=True)
+                ans_specs = []
+                ans_msgs = []
+                for (r, mode, abstain, gold, n_q, others, noise), ask in zip(
+                    specs, asks, strict=True
+                ):
+                    q = parse_json(ask) or {}
+                    qs = (
+                        [str(x) for x in q.get("questions", []) if str(x).strip()][:n_q]
+                        if isinstance(q.get("questions"), list)
+                        else []
+                    )
+                    if len(qs) != n_q:
                         continue
-                    answer = json.dumps(parse_json(answer), ensure_ascii=False)
-                f.write(
-                    json.dumps(
-                        {"system": systems[mode], "user": prompt, "answer": answer, "meta": meta},
-                        ensure_ascii=False,
+                    if abstain:
+                        if not others or kept >= total:
+                            continue
+                        shown = [r.choice(docs[r.choice(others)]) for _ in range(r.choice([1, 2, 3]))]
+                    else:
+                        shown = gold + noise
+                    r.shuffle(shown)
+                    shown = list({c["id"]: c for c in shown}.values())
+                    facts = str(q.get("facts", ""))
+                    prompt = user_prompt(mode, qs, shown, facts, r, r.random() < 0.05)
+                    sources = {
+                        c["id"]: (c["text"][:620] if mode == "case" else c["text"]) for c in shown
+                    }
+                    meta = {
+                        "mode": mode,
+                        "should_abstain": abstain,
+                        "sources": sources,
+                        "n_questions": n_q,
+                    }
+                    if abstain:
+                        msg = "The retrieved sources do not contain verified authority that answers this."
+                        obj = {
+                            "abstained": True,
+                            "citations": [],
+                            **{
+                                k: "Not available in the retrieved sources."
+                                for k in (CHAT_KEYS if mode == "chat" else CASE_KEYS)
+                            },
+                        }
+                        obj["direct_answer" if mode == "chat" else "executive_summary"] = msg
+                        if mode == "case":
+                            obj["question_answers"] = [
+                                {"number": j, "answer": msg, "chunk_ids": []}
+                                for j in range(1, n_q + 1)
+                            ]
+                        f.write(
+                            json.dumps(
+                                {
+                                    "system": systems[mode],
+                                    "user": prompt,
+                                    "answer": json.dumps(obj, ensure_ascii=False),
+                                    "meta": meta,
+                                },
+                                ensure_ascii=False,
+                            )
+                            + "\n"
+                        )
+                        f.flush()
+                        kept += 1
+                    else:
+                        extra = (
+                            "\nquestion_answers needs one entry per question."
+                            if mode == "case"
+                            else ""
+                        )
+                        ans_specs.append((mode, prompt, meta))
+                        ans_msgs.append(
+                            [
+                                {"role": "system", "content": systems[mode]},
+                                {
+                                    "role": "user",
+                                    "content": prompt
+                                    + "\nExplain in your own words what the law means "
+                                    "for each question, then cite short verbatim quotes."
+                                    + extra,
+                                },
+                            ]
+                        )
+
+                if ans_msgs:
+                    answers = generate_batch(model, tok, ans_msgs, int(a.max_a_tokens))
+                    for (mode, prompt, meta), answer in zip(ans_specs, answers, strict=True):
+                        if kept >= total:
+                            break
+                        if check(answer, meta):
+                            continue
+                        answer = json.dumps(parse_json(answer), ensure_ascii=False)
+                        f.write(
+                            json.dumps(
+                                {
+                                    "system": systems[mode],
+                                    "user": prompt,
+                                    "answer": answer,
+                                    "meta": meta,
+                                },
+                                ensure_ascii=False,
+                            )
+                            + "\n"
+                        )
+                        f.flush()
+                        kept += 1
+
+                if kept - last_log >= int(a.log_every) or kept >= total:
+                    elapsed = max(1.0, time.time() - t0)
+                    rate = (kept - done) / elapsed * 3600
+                    acc = (kept - done) / max(1, tries) * 100
+                    print(
+                        f"[s{shard_id}] {split}: {kept}/{total} kept | {tries} tried "
+                        f"({acc:.0f}% pass) | {rate:.0f} rows/hour | {elapsed/60:.1f}m",
+                        flush=True,
                     )
-                    + "\n"
-                )
-                f.flush()
-                kept += 1
-                if kept % 25 == 0:
-                    rate = (kept - done) / max(1, time.time() - t0) * 3600
-                    print(f"{split}: {kept}/{total} kept, {tries} tried, {rate:.0f} rows/hour")
-        print(f"{split}: {kept} rows -> {path}")
+                    last_log = kept
+        print(f"[s{shard_id}] {split}: {kept} rows -> {path}", flush=True)
 
 
 # ---------- 2/4. training ----------
@@ -620,6 +698,13 @@ def main():
         out="v3data",
         teacher="Qwen/Qwen2.5-7B-Instruct",
         n=3000,
+        val_n=0,
+        batch_size=8,
+        num_shards=1,
+        shard_id=0,
+        max_q_tokens=220,
+        max_a_tokens=800,
+        log_every=10,
         seed=42,
     )
     add("sft", cmd_sft, base=DEFAULT_BASE, epochs=2, **train)
