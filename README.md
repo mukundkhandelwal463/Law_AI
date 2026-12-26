@@ -25,12 +25,12 @@ Repository: https://github.com/mukundkhandelwal463/Law_AI
 | Area | Capabilities |
 | :--- | :--- |
 | **Foundation & Security** | FastAPI (`/api/v1`), Pydantic v2, SQLAlchemy 2, Alembic migrations, cookie/RBAC/MFA auth, security headers, redacted JSON logging, Prometheus `/metrics`, Grafana dashboards, DPDP export/delete endpoints, checksum-verified backup/restore |
+| **RAG & AI Anti-Mistake Security** | `<UNTRUSTED_SOURCE_TEXT>` sandboxing + prompt-boundary/chat-token (`<\|im_start\|>`, `<<SYS>>`, `[INST]`) & zero-width Unicode smuggling sanitizer, `RETRIEVAL_MIN_SCORE` abstention threshold, strict approved-DB `chunk_id` + verbatim quote check, inline fake-citation scrubber (`INSC`, `SCC`, `SCC OnLine`, `SCR`, `AIR` HC/SC), numeric win-probability scrubber, credential/secret redaction, blind hold-out guard for Cases 5–8 |
 | **Knowledge & Ingestion** | PDF/DOCX/TXT ingestion + OCR review queue, Constitution & versioned Acts, judicial records & precedent-treatment graph, licence-gated Legal Books & Academic Research library |
 | **Hybrid RAG & AI Assistant** | Keyword + vector retrieval (Qdrant online / persistent JSON offline), source-priority ranking, self-hosted open-weight LLM adapter (vLLM, Ollama, llama.cpp), quote verifier, streaming chat UI |
 | **Case Intelligence & Reports** | Private case workspaces, evidence gap inventory, timeline, similar cases (favourable/adverse/mixed), legal strategies & counterarguments, deterministic penalty/exposure calculator, **7 ReportLab PDF templates** (with Hindi Devanagari font support) |
-| **Updates & Offline Windows 11** | SSRF-hardened source update staging (`in_review`), **Ed25519 signed ZIP packages**, `APP_MODE=offline` without Redis/Qdrant/MinIO, Tauri 2 desktop scaffold, PowerShell setup & launch scripts |
-| **UI** | Dark Codex/ChatGPT-inspired React + TypeScript (strict) + Vite + Tailwind collapsible sidebar shell with Light/Dark toggle |
-| **ML & Fine-Tuning (`ml/`)** | Compliant corpus downloader, deduplicated multi-source dataset builder, **4-bit QLoRA SFT → GRPO RL** verifiable-reward scripts, Kaggle & Colab notebooks, Ollama `Q4_K_M` GGUF export |
+| **Online Website, Offline Hub & AWS** | Public `/website` landing page, `/offline` desktop download hub, single-origin `Dockerfile.online`, Render/Railway configs, validated **AWS Mumbai (`ap-south-1`) Terraform stack** (`infra/aws/terraform/`), Tauri 2 Windows 11 offline desktop scaffold (`0.1.2`) |
+| **ML & Fine-Tuning (`ml/`)** | Compliant corpus downloaders, `v3` multi-source corpus builder (`build_v3_dataset.py` — 10 domains, 100k-char truncation PDF upgrade, 25/25 HC balancing, SC 2022–2025, Law Commission, Apache-2.0 BNS/BNSS/BSA Q&A, hold-out guard), live-prompt `v3_pipeline.py` (teacher `generate` → `sft` → `merge` → `eval` → real-mistake `mine` → `dpo` → `eval`), blind eval harness, Ollama `Q4_K_M` GGUF export |
 
 ---
 
@@ -122,15 +122,35 @@ npm run dev
 .venv\Scripts\python.exe ml\download_corpus.py --sources sc_aws --sc-years 2022,2023,2024,2025
 .venv\Scripts\python.exe ml\download_corpus.py --sources hc_aws --hc-year 2024 --hc-court 27_1
 
-# Build deduplicated Vector DB chunks + multi-source v2 SFT/GRPO JSONL (~140 MB total)
-.venv\Scripts\python.exe ml\build_v2_kaggle_dataset.py
+# Build v3 multi-source chunks (10 domains, 100k-capped TXT -> PDF upgrade, SC + 25 HCs + LCI + BNS Q&A)
+.venv\Scripts\python.exe ml\build_v3_dataset.py --hc-dir C:\BharatLaw_HC_90GB --max-hc-pdfs 1000 --max-sc-pdfs 500 --max-lc-pdfs 120 --max-hf-bns 2000
 ```
-See [ml/CORPUS_DOWNLOAD_GUIDE.md](ml/CORPUS_DOWNLOAD_GUIDE.md) for full options.
+See [ml/CORPUS_DOWNLOAD_GUIDE.md](ml/CORPUS_DOWNLOAD_GUIDE.md) and [ml/V3_STEP_BY_STEP_GUIDE.md](ml/V3_STEP_BY_STEP_GUIDE.md) for full options.
 
-Latest local dataset build (`ml/build_v2_kaggle_dataset.py`, verified):
-- `v2_chunks.jsonl`: **`82,436` unique domain-tagged chunks** (`116.06 MB`)
-- `v2_sft.jsonl`: **`3,773` rows** (`20.11 MB` — `3,123` multi-source grounded [`95` with prompt-injection payloads] + `650` abstention rows; `SCHEMA_OK=3773`, `WIN_LEAK=0`, `BAD_QUOTES=0`)
-- `v2_grpo.jsonl`: **`800` stratified rows** (`4.39 MB` — `600` grounded + `200` abstention)
+### Why Fine-Tuning + Hybrid RAG Work Together (Zero-Mistake Design)
+A compact open-weight LLM (`3B`–`7B`) cannot reliably memorize 90+ GB of court PDFs without inventing citations. BharatLaw AI separates **skill** from **verbatim law**:
+1. **Fine-Tuning (`ml/v3_pipeline.py` — SFT + Real-Mistake DPO):** Teaches the model *how* to read multi-question case facts, obey the `2024-07-01` IPC/BNS cutoff, reason across all 10 legal domains, cite exact `chunk_id`s verbatim, return valid JSON, abstain honestly when authority is missing, and resist prompt injections.
+2. **Hybrid RAG + Verifier (Live Runtime):** Supplies the exact verbatim primary statutes, Constitution Articles, RBI directions, Supreme Court rulings, and 25 High Court judgments inside `<UNTRUSTED_SOURCE_TEXT>` tags — **then** checks every quote, reporter citation, win-% rule, secret pattern, and DB approval status before returning the answer.
+
+### `v3` Verified Official Sources & Dataset Build (`ml/build_v3_dataset.py`)
+- **All 13 / 13 target v3 statutes & RBI directions verified locally** via `scripts/download_v3_missing_laws.py`, `scripts/fetch_v3_missing_laws.py`, and `scripts/fetch_rbi_notifications.py` (including full untruncated **IPC 1860**, **CrPC 1973**, **IEA 1872**, **ID Act 1947**, **IR Code 2020**, **Code on Wages 2019**, **MV Act 1988**, **DV Act 2005**, **HMA 1955**, **HAMA 1956**, **Family Courts 1984**, **RBI 2017** `DBR.No.Leg.BC.78`, and **RBI 2026** `Id=13543` / `13544` / `13545` / `13807`).
+  - *Verified verbatim commencement clause (`RBI/2026-27/167`, `Id=13543`, clause 3(2)):* applies to electronic banking transactions undertaken **on or after January 1, 2027**.
+- **Full-document integrity upgrades:** Automatically detects and skips legacy `100,000`-character truncated TXTs (upgrading from full clean English PDFs, including **BSA 2023**, **IR Code 2020 `part2`**, and **IT Act 2000 `part2`**) and drops legacy-font non-English Constitution dumps.
+- **Multi-source balance:** Combines English Constitution 2026, Central Acts/Amendments/Ordinances/Repealed Acts/Notifications, **Supreme Court `2022–2025` (`sc_aws`, CC BY 4.0)**, **all `25/25` High Courts (`hc_aws` / `C:\BharatLaw_HC_90GB`, `89.96 GiB`, CC BY 4.0)**, **Law Commission of India reports** *(secondary)*, and **Apache-2.0 BNS/BNSS/BSA Q&A** *(secondary)*.
+- **Blind hold-out safety:** `BLOCKED_HOLDOUT_PATTERNS` blocks Cases 5–8 and answer keys from ever entering `v3_chunks.jsonl`, `v3_sft.jsonl`, `v3_dpo.jsonl`, or Kaggle uploads. SHA-256 checksums and source counts are recorded in `DATASET_MANIFEST.json`.
+- **Previous `v2` snapshot (`data/raw/kaggle_v2/`):** `v2_chunks.jsonl` (`82,436` chunks, `116.06 MB`), `v2_sft.jsonl` (`3,773` rows), `v2_grpo.jsonl` (`800` rows).
+
+---
+
+## Security & Anti-Hallucination Defense Stack
+
+| Layer | Control Implemented |
+| :--- | :--- |
+| **Prompt-Injection Sandboxing** | `build_legal_qa_prompts()` wraps retrieved law inside `<UNTRUSTED_SOURCE_TEXT>` tags and neutralizes tag-escape attempts, chat-template spoofing (`<\|im_start\|>`, `<\|im_end\|>`, `<<SYS>>`, `[INST]`), null bytes, and invisible zero-width Unicode chars (`\u200b`–`\u200f`, `\ufeff`). |
+| **Adversarial Training (`v3`)** | `build_v3_dataset.py` and `ml/v3_pipeline.py` inject 8 attack vectors (role override, tag escape, fake `SCR`/`SCC OnLine` citation, `win %` bait, system-prompt exfiltration, zero-width smuggling, repeal override) and reject any teacher answer matching `SECURITY_LEAK_RE` or `WIN_RE`. |
+| **Post-Generation Verifier** | `backend/app/assistant/verifier.py` enforces live approved/indexed DB `chunk_id` checks, exact verbatim quote checks, **`RETRIEVAL_MIN_SCORE` abstention**, inline fake-citation scrubbing (`INSC`, `SCC`, `SCC OnLine`, `SCR`, `AIR` SC/HC), **numeric win-probability scrubbing**, and **credential/secret redaction** (`ghp_`, `AIza`, `AKIA`, `postgresql://`, `SECRET_KEY`, `DATABASE_URL`). |
+| **Privacy & Auth** | Per-user `owner_id` isolation (PostgreSQL RLS in production), RBAC + admin-gated publishing, DPDP export/delete endpoints, SSRF-hardened update fetcher, Ed25519 signed offline update packages, and **no external commercial LLM APIs enabled by default** (`validate_self_hosted_url()` blocks OpenAI/Anthropic/Gemini endpoints unless explicitly approved). |
+| **Credential & Data Hygiene** | `.gitignore` blocks `.env`, `*.db`, `*.zip`, `*.gguf`, `*.pdf`, `*.pem`, `*.tfvars`, `*.tfstate*`, `data/raw/`, and `ml/outputs/`. Never commit or paste DB URLs, PATs, or private keys into chat. |
 
 ---
 
@@ -196,12 +216,20 @@ flowchart LR
 
 | File | Purpose |
 | :--- | :--- |
+| [ml/build_v3_dataset.py](ml/build_v3_dataset.py) | **`v3` corpus builder** — 10 domains, 100k-capped TXT → PDF upgrade, SC `2022–2025` + `25/25` HCs + Law Commission + Apache-2.0 BNS Q&A, 8-vector injection payloads, Cases 5–8 hold-out guard, `DATASET_MANIFEST.json` |
+| [ml/v3_pipeline.py](ml/v3_pipeline.py) | **`v3` Kaggle trainer** — live-prompt teacher `generate` → `sft` (`Qwen2.5-3B-Instruct` first, `7B` later) → `merge` → `eval` → real-mistake `mine` → `dpo` → `eval` |
+| [ml/V3_STEP_BY_STEP_GUIDE.md](ml/V3_STEP_BY_STEP_GUIDE.md) | Complete step-by-step Kaggle `v3` training, GGUF quantization, Ollama loading & blind eval guide |
+| [scripts/eval_v3_blind.py](scripts/eval_v3_blind.py) | Blind evaluation harness for held-out Cases 5–8 (kept strictly outside repo & training data) |
+| [scripts/download_v3_missing_laws.py](scripts/download_v3_missing_laws.py) | Audits all 13 target v3 official Acts & RBI directions (`13 present \| 0 missing`) |
+| [scripts/fetch_v3_missing_laws.py](scripts/fetch_v3_missing_laws.py) | Compliant India Code DSpace 9.1 PDF downloader (no CAPTCHA bypass) |
+| [scripts/fetch_rbi_notifications.py](scripts/fetch_rbi_notifications.py) | Compliant RBI `NotificationUser.aspx` verbatim text fetcher (nav-trimmed) |
+| [infra/aws/terraform/README.md](infra/aws/terraform/README.md) | Validated AWS Mumbai (`ap-south-1`) EC2 + Docker + optional Caddy HTTPS + external Neon Postgres deployment |
 | [ml/kaggle_bharatlaw_train.ipynb](ml/kaggle_bharatlaw_train.ipynb) | `v1` Kaggle notebook (SFT QLoRA → GRPO RL → merge) |
 | [ml/kaggle_v2_sc1957_2026_train.ipynb](ml/kaggle_v2_sc1957_2026_train.ipynb) | **`v2` Kaggle notebook** — streams **SC `1957–2026`** year-by-year (`< 2 GB` peak disk), multi-source citation recall RL, `torchao` bypass, `Q4_K_M` GGUF export |
 | [ml/colab_drive_mirror_and_vectordb.ipynb](ml/colab_drive_mirror_and_vectordb.ipynb) | Google Colab notebook to mirror SC + 25 HCs (`1957–2026`, `650 GB/run` guard) S3 → 5 TB Drive + build **`BAAI/bge-m3` FAISS + SQLite Vector DB** |
 | [ml/colab_v2_finetune.ipynb](ml/colab_v2_finetune.ipynb) | `v2` trainer for Colab **or** Kaggle using `v2_sft.jsonl` + `v2_grpo.jsonl` |
 | [ml/colab_v3_hc_sc_full_train.ipynb](ml/colab_v3_hc_sc_full_train.ipynb) | **All-in-one `v3` Colab notebook** (`sc_aws` + 25 `hc_aws` + `raw_zips` → Vector DB → SFT → GRPO → GGUF) |
-| [ml/export_ollama_modelfile.py](ml/export_ollama_modelfile.py) | Generates an Ollama `Modelfile` from any exported `.gguf` |
+| [ml/export_ollama_modelfile.py](ml/export_ollama_modelfile.py) | Generates an Ollama `Modelfile` (`num_predict 1536`, `num_ctx 8192`) from any exported `.gguf` |
 
 ### Load an Exported GGUF Into Ollama (Windows 11)
 ```powershell
@@ -242,6 +270,10 @@ ruff check ml
 - [Known Limitations & Safeguards](docs/LIMITATIONS.md)
 - [Windows 11 Offline Setup Guide](docs/WINDOWS_11_OFFLINE_SETUP.md)
 - [Backup & Restore Runbook](docs/RUNBOOK_BACKUP_RESTORE.md)
+- [v3 Step-by-Step Kaggle Training Guide](ml/V3_STEP_BY_STEP_GUIDE.md)
+- [v3 Engineering Plan](ml/V3_PLAN.md)
+- [Online Deployment Guide](docs/DEPLOY_ONLINE.md)
+- [AWS Mumbai Terraform README](infra/aws/terraform/README.md)
 - [ML Compute & Data Requirements](ml/RESOURCE_REQUIREMENTS.md)
 - [Kaggle Training Guide](ml/KAGGLE_GUIDE.md)
 - [Corpus Download Guide](ml/CORPUS_DOWNLOAD_GUIDE.md)

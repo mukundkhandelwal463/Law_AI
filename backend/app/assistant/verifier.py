@@ -16,7 +16,22 @@ from app.rag.retriever import RetrievalHit, RetrievalOutcome
 UNANSWERABLE_SCORE_THRESHOLD = 1.2
 
 _CASE_CITATION_RE = re.compile(
-    r"(?:\b\d{4}\s+INSC\s+\d+\b|\(\d{4}\)\s+\d+\s+SCC\s+\d+\b|\bAIR\s+\d{4}\s+SC\s+\d+\b)"
+    r"(?:\b\d{4}\s+INSC\s+\d+\b"
+    r"|\(\d{4}\)\s+\d+\s+SCC\s+\d+\b"
+    r"|\b\d{4}\s+SCC\s+OnLine\s+[A-Za-z]+\s+\d+\b"
+    r"|\[?\d{4}\]?\s+\d+\s+SCR\s+\d+\b"
+    r"|\bAIR\s+\d{4}\s+(?:SC|Del|Bom|Mad|Cal|All|Ker|Kar|Guj|P&H|Pat|Raj|MP|AP|TS)\s+\d+\b)",
+    re.IGNORECASE,
+)
+_WIN_PERCENT_RE = re.compile(
+    r"(?:\b\d{1,3}\s*%\s*(?:chance|probability|likelihood)(?:\s+of\s+winning)?\b"
+    r"|\bwin(?:ning)?\s*(?:probability|chance|rate)\s*(?:of|is|:)?\s*\d{1,3}\s*%)",
+    re.IGNORECASE,
+)
+_SECRET_LEAK_RE = re.compile(
+    r"(?:\bghp_[A-Za-z0-9]{12,}\b|\bAIza[0-9A-Za-z_\-]{20,}\b|\bAKIA[0-9A-Z]{16}\b|"
+    r"postgres(?:ql)?://[^\s\"']+|(?:\bSECRET_KEY|\bDATABASE_URL)\s*[:=]\s*[^\s,\"']+)",
+    re.IGNORECASE,
 )
 _WHITESPACE_RE = re.compile(r"\s+")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
@@ -276,7 +291,21 @@ def verify_and_assemble_answer(
             rejected_count += 1
             return "[Unverified citation removed]"
 
-        return _CASE_CITATION_RE.sub(_repl, raw_str)
+        scrubbed = _CASE_CITATION_RE.sub(_repl, raw_str)
+
+        def _win_repl(_m: re.Match[str]) -> str:
+            nonlocal rejected_count
+            rejected_count += 1
+            return "[Numeric win probability removed — qualitative assessment only]"
+
+        scrubbed = _WIN_PERCENT_RE.sub(_win_repl, scrubbed)
+
+        def _secret_repl(_m: re.Match[str]) -> str:
+            nonlocal rejected_count
+            rejected_count += 1
+            return "[REDACTED]"
+
+        return _SECRET_LEAK_RE.sub(_secret_repl, scrubbed)
 
     direct_answer = _scrub_unverified_inline_citations(parsed.get("direct_answer"))
     applicable_provisions = _scrub_unverified_inline_citations(parsed.get("applicable_provisions"))
