@@ -345,8 +345,8 @@ export function WebsitePage() {
           >
             ollama.com/library/qwen2.5
           </a>
-          . Custom fine-tuned v2/v3 GGUF weights can be hosted externally and linked via the{" "}
-          <code>VITE_MODEL_DOWNLOAD_URL</code> build variable (no large model files are stored in
+          . Fine-tuned <code>bharatlaw-v2-q4_k_m.gguf</code> weights are hosted externally
+          (override with <code>VITE_MODEL_DOWNLOAD_URL</code>; no large model files are stored in
           Git).
         </p>
       </section>

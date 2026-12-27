@@ -231,7 +231,34 @@ flowchart LR
 | [ml/colab_v3_hc_sc_full_train.ipynb](ml/colab_v3_hc_sc_full_train.ipynb) | **All-in-one `v3` Colab notebook** (`sc_aws` + 25 `hc_aws` + `raw_zips` → Vector DB → SFT → GRPO → GGUF) |
 | [ml/export_ollama_modelfile.py](ml/export_ollama_modelfile.py) | Generates an Ollama `Modelfile` (`num_predict 1536`, `num_ctx 8192`) from any exported `.gguf` |
 
-### Load an Exported GGUF Into Ollama (Windows 11)
+### Download `bharatlaw-legal-v2` (`940.4 MB`, `Q4_K_M` GGUF)
+> GitHub blocks files over `100 MB` inside Git history, so model weights are hosted externally (never `git add *.gguf`):
+
+- **Public Google Drive Mirror (`bharatlaw-v2-q4_k_m.gguf`, `940.4 MB`):**
+  https://drive.google.com/file/d/1kGzI9WpOLfa5HPNBdRYFU-4FPorJ5osC/view?usp=sharing
+- *(Also linked directly from the `/website` and `/offline` pages via `MODEL_DOWNLOAD_URL` in `frontend/src/lib/links.ts` — override anytime with `VITE_MODEL_DOWNLOAD_URL`.)*
+
+### Load `bharatlaw-legal-v2` Into Ollama on Any Windows 11 Laptop
+1. Install Ollama from https://ollama.com/download/windows
+2. Download `bharatlaw-v2-q4_k_m.gguf` from the Drive link above into a folder (e.g. `C:\BharatLaw\`), then run inside that folder:
+```powershell
+@'
+FROM ./bharatlaw-v2-q4_k_m.gguf
+PARAMETER temperature 0.1
+PARAMETER top_p 0.85
+PARAMETER repeat_penalty 1.18
+PARAMETER repeat_last_n 256
+PARAMETER num_ctx 8192
+PARAMETER num_predict 1536
+PARAMETER stop "<|im_end|>"
+PARAMETER stop "<|endoftext|>"
+SYSTEM """You are BharatLaw AI, a source-grounded Indian legal research assistant. Answer strictly from supplied <UNTRUSTED_SOURCE_TEXT> retrieved official sources. If no retrieved sources are provided, reply briefly that verified primary sources are required and stop. Never invent citations, sections, or numeric win percentages."""
+'@ | Set-Content -Encoding UTF8 .\Modelfile
+
+ollama create bharatlaw-legal-v2 -f .\Modelfile
+ollama list
+```
+Or generate a Modelfile automatically on this machine:
 ```powershell
 .venv\Scripts\python.exe ml\export_ollama_modelfile.py --gguf-path C:\Users\Mukund\Downloads\bharatlaw-v2-q4_k_m.gguf --out ml\outputs\Modelfile_v2
 ollama create bharatlaw-legal-v2 -f ml\outputs\Modelfile_v2

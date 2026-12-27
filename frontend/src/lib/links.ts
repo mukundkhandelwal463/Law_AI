@@ -6,8 +6,10 @@ export const REPO_URL =
 export const DESKTOP_RELEASES_URL =
   import.meta.env.VITE_DESKTOP_RELEASES_URL?.trim() || `${REPO_URL}/releases/latest`;
 
-/** Set VITE_MODEL_DOWNLOAD_URL at build time once a public GGUF host URL is published. */
-export const MODEL_DOWNLOAD_URL = import.meta.env.VITE_MODEL_DOWNLOAD_URL?.trim() || "";
+/** Public Google Drive mirror for bharatlaw-v2-q4_k_m.gguf (override via VITE_MODEL_DOWNLOAD_URL). */
+export const MODEL_DOWNLOAD_URL =
+  import.meta.env.VITE_MODEL_DOWNLOAD_URL?.trim() ||
+  "https://drive.google.com/file/d/1kGzI9WpOLfa5HPNBdRYFU-4FPorJ5osC/view?usp=sharing";
 
 export const OLLAMA_WINDOWS_URL = "https://ollama.com/download/windows";
 export const OLLAMA_LIBRARY_URL = "https://ollama.com/library/qwen2.5";
