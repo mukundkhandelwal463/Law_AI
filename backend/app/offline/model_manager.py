@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -88,6 +89,24 @@ def save_active_model_override(settings: Settings, model_name: str) -> str:
     return cleaned
 
 
+def _find_ollama_bin() -> str | None:
+    """Locate ollama CLI on PATH or standard Windows install locations."""
+    found = shutil.which("ollama")
+    if found:
+        return found
+    candidates = [
+        Path.home() / "AppData" / "Local" / "Programs" / "Ollama" / "ollama.exe",
+        Path(r"C:\Program Files\Ollama\ollama.exe"),
+    ]
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    if local_app_data:
+        candidates.insert(0, Path(local_app_data) / "Programs" / "Ollama" / "ollama.exe")
+    for cand in candidates:
+        if cand.is_file():
+            return str(cand)
+    return None
+
+
 def get_local_models_state(settings: Settings) -> dict[str, object]:
     """Inspect live Ollama status, installed models, and active selected model."""
     reachable, installed = probe_local_ollama(settings.LLM_BASE_URL)
@@ -95,7 +114,7 @@ def get_local_models_state(settings: Settings) -> dict[str, object]:
     active = override or settings.LLM_MODEL
     return {
         "ollama_reachable": reachable,
-        "ollama_installed_cli": shutil.which("ollama") is not None,
+        "ollama_installed_cli": _find_ollama_bin() is not None,
         "ollama_base_url": settings.LLM_BASE_URL,
         "installed_models": installed,
         "active_model": active,
@@ -123,7 +142,7 @@ def import_gguf_into_ollama(
             status_code=422,
         )
 
-    ollama_bin = shutil.which("ollama")
+    ollama_bin = _find_ollama_bin()
     if ollama_bin is None:
         raise AppError(
             code="ollama_not_installed",
@@ -140,7 +159,8 @@ def import_gguf_into_ollama(
         "PARAMETER top_p 0.85\n"
         "PARAMETER repeat_penalty 1.18\n"
         "PARAMETER repeat_last_n 256\n"
-        "PARAMETER num_predict 1024\n"
+        "PARAMETER num_ctx 8192\n"
+        "PARAMETER num_predict 1536\n"
         'PARAMETER stop "<|im_end|>"\n'
         'PARAMETER stop "<|endoftext|>"\n'
         f'SYSTEM """{_HARDENED_SYSTEM_PROMPT}"""\n'
