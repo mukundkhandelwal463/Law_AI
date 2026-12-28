@@ -1,6 +1,14 @@
 param(
-    [string]$DataDir = "$PSScriptRoot\..\data\offline"
+    [string]$DataDir = "$PSScriptRoot\..\data\offline",
+    [ValidateSet("v1", "v2", "v3")][string]$ModelVersion = "v3"
 )
+
+$modelMap = @{
+    "v1" = "bharatlaw-legal"
+    "v2" = "bharatlaw-legal-v2"
+    "v3" = "bharatlaw-legal-v3"
+}
+$selectedModel = $modelMap[$ModelVersion]
 
 $ErrorActionPreference = "Stop"
 
@@ -24,7 +32,7 @@ $backendEnv = @"
 `$env:OBJECT_STORAGE_BACKEND='local'
 `$env:LOCAL_STORAGE_PATH='$storageDir'
 `$env:ALLOWED_ORIGINS='http://localhost:5173,http://127.0.0.1:5173'
-`$env:LLM_MODEL='qwen2.5:1.5b'
+`$env:LLM_MODEL='$selectedModel'
 `$env:INGESTION_RUN_SYNC='true'
 Set-Location '$backendDir'
 & '$venvPython' -m uvicorn app.main:app --host 127.0.0.1 --port 8000
@@ -33,7 +41,7 @@ Set-Location '$backendDir'
 Start-Process powershell -ArgumentList "-NoExit", "-Command", $backendEnv
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$frontendDir'; npm run dev -- --host 127.0.0.1 --port 5173"
 
-Write-Host "BharatLaw AI Offline Edition started locally:"
+Write-Host "BharatLaw AI Offline Edition started locally ($ModelVersion -> $selectedModel):"
 Write-Host "  App UI:       http://127.0.0.1:5173"
 Write-Host "  Offline Hub:  http://127.0.0.1:5173/offline"
 Write-Host "  API Docs:     http://127.0.0.1:8000/docs"

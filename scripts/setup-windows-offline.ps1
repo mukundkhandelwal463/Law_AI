@@ -1,7 +1,15 @@
 param(
     [string]$DataDir = "$PSScriptRoot\..\data\offline",
+    [ValidateSet("v1", "v2", "v3")][string]$ModelVersion = "v3",
     [switch]$SkipDemoSeed
 )
+
+$modelMap = @{
+    "v1" = "bharatlaw-legal"
+    "v2" = "bharatlaw-legal-v2"
+    "v3" = "bharatlaw-legal-v3"
+}
+$selectedModel = $modelMap[$ModelVersion]
 
 $ErrorActionPreference = "Stop"
 
@@ -36,7 +44,7 @@ ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 PUBLIC_APP_URL=http://127.0.0.1:5173
 LLM_PROVIDER=ollama
 LLM_BASE_URL=http://127.0.0.1:11434
-LLM_MODEL=qwen2.5:7b-instruct
+LLM_MODEL=$selectedModel
 INGESTION_RUN_SYNC=true
 "@
 Set-Content -Path $envFile -Value $envContent -Encoding UTF8
@@ -75,5 +83,5 @@ Write-Host ""
 Write-Host "BharatLaw AI Offline Windows 11 setup complete!"
 Write-Host "Data Dir:  $resolvedDataDir"
 Write-Host "DB Path:   $dbPath"
-Write-Host "Next step: run .\scripts\start-offline.ps1"
-Write-Host "Optional local LLM: install/start Ollama and run 'ollama pull qwen2.5:7b-instruct'"
+Write-Host "Next step: run .\scripts\start-offline.ps1 -ModelVersion $ModelVersion"
+Write-Host "Model profile ($ModelVersion): $selectedModel (see ml\modelfiles\Modelfile.$ModelVersion)"

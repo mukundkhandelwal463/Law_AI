@@ -5,9 +5,11 @@ import {
   ArrowUp,
   BookOpen,
   Calendar,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -19,6 +21,8 @@ import {
   ShieldCheck,
   Sparkles,
   SquarePen,
+  ThumbsDown,
+  ThumbsUp,
   X,
 } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -32,6 +36,7 @@ import {
   FlowchartDiagram,
   runThreeAgentWorkflow,
   StructuredLegalAnswer,
+  submitTrainingFeedback,
   VerifiedCitation,
   WorkflowAnalysisResponse,
 } from "../lib/api";
@@ -171,6 +176,141 @@ function CitationBlock({ citations }: { citations: VerifiedCitation[] }) {
   );
 }
 
+function MessageFeedbackBar({ msgId, textToCopy }: { msgId: string; textToCopy: string }) {
+  const [copied, setCopied] = useState(false);
+  const [rating, setRating] = useState<"up" | "down" | null>(null);
+  const [showConsent, setShowConsent] = useState(false);
+  const [consentChecked, setConsentChecked] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const handleRate = (choice: "up" | "down") => {
+    setRating(choice);
+    setShowConsent(true);
+    setSaved(false);
+  };
+
+  const handleSave = async () => {
+    if (!rating) return;
+    setBusy(true);
+    try {
+      await submitTrainingFeedback({
+        message_id: msgId,
+        rating,
+        training_consent: consentChecked,
+        correction_note: consentChecked && note.trim() ? note.trim() : undefined,
+      });
+      setSaved(true);
+      setShowConsent(false);
+    } catch {
+      setSaved(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-1.5 pt-1">
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+        <button
+          type="button"
+          onClick={handleCopy}
+          aria-label="Copy answer"
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+        >
+          {copied ? (
+            <>
+              <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+              Copied
+            </>
+          ) : (
+            <>
+              <Copy className="h-3 w-3" aria-hidden="true" />
+              Copy
+            </>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => handleRate("up")}
+          aria-label="Helpful legal answer"
+          className={`rounded-md p-1 hover:bg-[var(--bg-surface)] ${rating === "up" ? "text-emerald-400" : "hover:text-[var(--text-primary)]"}`}
+        >
+          <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleRate("down")}
+          aria-label="Needs improvement"
+          className={`rounded-md p-1 hover:bg-[var(--bg-surface)] ${rating === "down" ? "text-amber-400" : "hover:text-[var(--text-primary)]"}`}
+        >
+          <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        {saved && (
+          <span className="text-[10px] text-emerald-400">
+            {consentChecked ? "Saved (de-identified opt-in)" : "Rating saved (text not stored)"}
+          </span>
+        )}
+      </div>
+
+      {showConsent && (
+        <div className="max-w-md space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[11px]">
+          <label className="flex items-start gap-2 text-[var(--text-secondary)]">
+            <input
+              type="checkbox"
+              checked={consentChecked}
+              onChange={(e) => setConsentChecked(e.target.checked)}
+              className="mt-0.5 rounded border-[var(--border-subtle)]"
+            />
+            <span>
+              Optional: help improve future BharatLaw models with this{" "}
+              <strong className="text-[var(--text-primary)]">PII-redacted</strong> Q&amp;A.
+              Uploaded client PDFs are never included.
+            </span>
+          </label>
+          {consentChecked && (
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Optional: what section or ruling was missed?"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px] text-[var(--text-primary)]"
+            />
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSave}
+              className="rounded-lg bg-gold-500 px-3 py-1 font-semibold text-navy-950 hover:bg-gold-400 disabled:opacity-60"
+            >
+              {busy ? "Saving..." : "Submit"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowConsent(false)}
+              className="px-2 py-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AssistantMessageCard({ msg }: { msg: ChatMessageItem }) {
   if (msg.role === "user") {
     return (
@@ -258,6 +398,10 @@ function AssistantMessageCard({ msg }: { msg: ChatMessageItem }) {
         )}
 
         <CitationBlock citations={citations} />
+        <MessageFeedbackBar
+          msgId={msg.id}
+          textToCopy={structured ? structured.direct_answer : msg.content}
+        />
       </div>
     </article>
   );

@@ -16,6 +16,7 @@ import {
   Upload,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { ModelVersionsHub } from "../components/ModelVersionsHub";
 import {
   ApiClientError,
   fetchOfflineModels,
@@ -321,6 +322,9 @@ export function OfflinePage() {
           </div>
         </section>
       )}
+
+      {/* All 3 Model Versions (v1 · v2 · v3): Downloads, Diff & Setup */}
+      <ModelVersionsHub />
 
       {/* User & Firm Value: What Stays on Your Laptop */}
       <section className="grid gap-4 md:grid-cols-2">

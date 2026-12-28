@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
   BookOpen,
-  Cpu,
   Download,
   ExternalLink,
   FileText,
@@ -15,12 +14,10 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { ModelVersionsHub } from "../components/ModelVersionsHub";
 import { fetchHealth, fetchSystemStatus, getOfflineBundleDownloadUrl } from "../lib/api";
 import {
   DESKTOP_RELEASES_URL,
-  MODEL_DOWNLOAD_URL,
-  OLLAMA_LIBRARY_URL,
-  OLLAMA_WINDOWS_URL,
   REPO_URL,
 } from "../lib/links";
 
@@ -42,27 +39,6 @@ const workflows = [
     title: "Hand-Drawn Sketch Flowcharts & PDF Brief",
     body: "Generates clean SVG flowcharts and downloadable ReportLab PDF briefs showing timelines, verified precedents, required documents, and explicit Model Status diagnostics.",
     icon: Sparkles,
-  },
-];
-
-const modelRows = [
-  {
-    name: "qwen2.5:1.5b",
-    size: "~1.0 GB",
-    ram: "8 GB RAM",
-    note: "Fastest local CPU option for laptops without a GPU.",
-  },
-  {
-    name: "qwen2.5:3b",
-    size: "~2.0 GB",
-    ram: "12–16 GB RAM",
-    note: "Better statutory reading and structured JSON output.",
-  },
-  {
-    name: "qwen2.5:7b-instruct",
-    size: "~4.7 GB",
-    ram: "16+ GB RAM / GPU",
-    note: "Recommended open-weight baseline for stronger reasoning.",
   },
 ];
 
@@ -263,93 +239,8 @@ export function WebsitePage() {
         </div>
       </section>
 
-      {/* Model Download & Local Setup Hub */}
-      <section className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h2 className="flex items-center gap-2 font-serif text-xl font-semibold text-[var(--text-primary)]">
-              <Cpu className="h-5 w-5 text-emerald-400" aria-hidden="true" />
-              AI Model Downloads &amp; Ollama Setup
-            </h2>
-            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[var(--text-secondary)]">
-              BharatLaw AI separates verified retrieval from generation so every citation is
-              checked. Connect any local open-weight model via Ollama — or import your fine-tuned{" "}
-              <code>.gguf</code> checkpoint from the{" "}
-              <Link to="/offline" className="text-gold-400 underline">
-                Offline App
-              </Link>{" "}
-              page.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <a
-              href={OLLAMA_WINDOWS_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/35 hover:bg-emerald-500/25"
-            >
-              Download Ollama for Windows
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
-            {MODEL_DOWNLOAD_URL ? (
-              <a
-                href={MODEL_DOWNLOAD_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-gold-500 px-3.5 py-2 text-xs font-semibold text-navy-950 hover:bg-gold-400"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Download Fine-Tuned .gguf
-              </a>
-            ) : (
-              <Link
-                to="/offline"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gold-500/40 bg-gold-500/10 px-3.5 py-2 text-xs font-medium text-gold-300 hover:bg-gold-500/20"
-              >
-                Import Local .gguf File
-              </Link>
-            )}
-          </div>
-        </div>
-
-        <div className="overflow-x-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-[var(--border-subtle)] text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
-              <tr>
-                <th className="px-4 py-2.5">Ollama Model Tag</th>
-                <th className="px-4 py-2.5">Approx. Download</th>
-                <th className="px-4 py-2.5">Hardware</th>
-                <th className="px-4 py-2.5">Notes</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--text-secondary)]">
-              {modelRows.map((row) => (
-                <tr key={row.name}>
-                  <td className="px-4 py-2.5 font-mono text-[var(--text-primary)]">{row.name}</td>
-                  <td className="px-4 py-2.5">{row.size}</td>
-                  <td className="px-4 py-2.5">{row.ram}</td>
-                  <td className="px-4 py-2.5">{row.note}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <p className="text-[11px] text-[var(--text-muted)]">
-          Verified open-weight source:{" "}
-          <a
-            href={OLLAMA_LIBRARY_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-gold-400 hover:underline"
-          >
-            ollama.com/library/qwen2.5
-          </a>
-          . Fine-tuned <code>bharatlaw-v2-q4_k_m.gguf</code> weights are hosted externally
-          (override with <code>VITE_MODEL_DOWNLOAD_URL</code>; no large model files are stored in
-          Git).
-        </p>
-      </section>
+      {/* All 3 Model Versions (v1 · v2 · v3): Downloads, Diff & Setup */}
+      <ModelVersionsHub />
 
       {/* How the 3-Stage Legal Pipeline Works */}
       <section className="space-y-4">

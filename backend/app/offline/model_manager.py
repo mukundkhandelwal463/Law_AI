@@ -31,9 +31,24 @@ _HARDENED_SYSTEM_PROMPT = (
 
 RECOMMENDED_MODELS: list[dict[str, str]] = [
     {
+        "name": "bharatlaw-legal-v3",
+        "ram": "12–16 GB RAM",
+        "note": (
+            "Recommended default — fine-tuned Qwen2.5-3B Q4_K_M "
+            "(1.84 GB, 94.2% held-out eval, 10 domains + SC + 25 HCs)."
+        ),
+    },
+    {
         "name": "bharatlaw-legal-v2",
         "ram": "8–16 GB RAM",
-        "note": "Custom fine-tuned BharatLaw AI v2 (940 MB Q4_K_M GGUF, corpus + SC 1957–2026).",
+        "note": (
+            "Lighter classic v2 — fine-tuned Qwen2.5-1.5B Q4_K_M (940 MB, corpus + SC 1957–2026)."
+        ),
+    },
+    {
+        "name": "bharatlaw-legal",
+        "ram": "8 GB RAM",
+        "note": "Legacy v1 — fine-tuned Qwen2.5-1.5B Q4_K_M (940 MB, SFT + GRPO baseline).",
     },
     {
         "name": "qwen2.5:1.5b",

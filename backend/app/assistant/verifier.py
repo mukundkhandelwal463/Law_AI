@@ -33,6 +33,10 @@ _SECRET_LEAK_RE = re.compile(
     r"postgres(?:ql)?://[^\s\"']+|(?:\bSECRET_KEY|\bDATABASE_URL)\s*[:=]\s*[^\s,\"']+)",
     re.IGNORECASE,
 )
+_SECTION_NUM_RE = re.compile(
+    r"\b(?:section|sec\.?|s\.)\s*(\d+[A-Z]?(?:\([0-9a-zA-Z]+\))*)",
+    re.IGNORECASE,
+)
 _WHITESPACE_RE = re.compile(r"\s+")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
@@ -316,6 +320,28 @@ def verify_and_assemble_answer(
         parsed.get("limitations")
         or "Legal information support only; verify current statute and binding precedent."
     )
+
+    # Flag specific statutory section numbers cited in prose that never appear in retrieved sources
+    combined_source_text = " ".join(
+        f"{hit_by_id[vc.chunk_id].heading_path} {hit_by_id[vc.chunk_id].text}"
+        for vc in verified_citations
+    ).lower()
+    prose_blob = f"{direct_answer} {applicable_provisions} {current_position}"
+    ungrounded_sections: list[str] = []
+    for sec_num in _SECTION_NUM_RE.findall(prose_blob):
+        base_num = re.split(r"[\(\s]", sec_num.lower())[0]
+        if (
+            base_num
+            and not re.search(rf"\b{re.escape(base_num)}\b", combined_source_text)
+            and sec_num not in ungrounded_sections
+        ):
+            ungrounded_sections.append(sec_num)
+    if ungrounded_sections:
+        rejected_count += len(ungrounded_sections)
+        warnings.append(
+            "Unverified statutory section reference(s) not found in retrieved chunks: "
+            + ", ".join(f"s.{s}" for s in ungrounded_sections[:8])
+        )
 
     if rejected_count > 0 or unverified_quotes > 0:
         status = AnswerVerificationStatus.PARTIAL_UNVERIFIED_STRIPPED.value

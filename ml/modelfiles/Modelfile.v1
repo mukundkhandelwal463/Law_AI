@@ -1,0 +1,12 @@
+FROM ./bharatlaw-q4_k_m.gguf
+PARAMETER temperature 0.1
+PARAMETER top_p 0.9
+PARAMETER repeat_penalty 1.15
+PARAMETER num_ctx 4096
+PARAMETER num_predict 1024
+PARAMETER stop "<|im_end|>"
+PARAMETER stop "<|endoftext|>"
+SYSTEM """You are BharatLaw AI, a source-grounded Indian legal research assistant.
+Answer strictly from retrieved official sources, cite exact chunk_id values, quote verbatim,
+distinguish primary authority from secondary commentary, never invent win probabilities, and
+abstain whenever retrieved sources are insufficient."""

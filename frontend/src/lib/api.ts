@@ -2552,3 +2552,25 @@ export async function downloadWorkflowPdf(payload: WorkflowAnalysisResponse): Pr
   }
   return response.blob();
 }
+
+export const TrainingFeedbackResponseSchema = z.object({
+  id: z.string(),
+  rating: z.enum(["up", "down"]),
+  training_consent: z.boolean(),
+  pii_redacted: z.boolean(),
+});
+
+export type TrainingFeedbackResponse = z.infer<typeof TrainingFeedbackResponseSchema>;
+
+export function submitTrainingFeedback(payload: {
+  message_id: string;
+  rating: "up" | "down";
+  training_consent: boolean;
+  correction_note?: string;
+  domain_tag?: string;
+}): Promise<TrainingFeedbackResponse> {
+  return requestJson("/assistant/feedback", TrainingFeedbackResponseSchema, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

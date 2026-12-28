@@ -1689,7 +1689,8 @@ describe("BharatLaw AI Phase 0 & Phase 1 UI", () => {
         "href",
         "https://github.com/mukundkhandelwal463/Law_AI/releases/latest"
       );
-      expect(screen.getByText(/8–16 GB RAM/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/8–16 GB RAM/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/bharatlaw-legal-v3/i).length).toBeGreaterThanOrEqual(1);
     });
   });
 

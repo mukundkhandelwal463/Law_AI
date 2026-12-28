@@ -5,7 +5,7 @@ from datetime import date
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import JSON, Date, ForeignKey, String, Text, Uuid
+from sqlalchemy import JSON, Boolean, Date, ForeignKey, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -88,3 +88,33 @@ class ChatMessage(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     model_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
     session: Mapped[ChatSession] = relationship(back_populates="messages")
+
+
+class TrainingFeedback(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Explicitly opted-in, PII-redacted feedback rows for future model improvement (DPO/SFT).
+
+    Never stores client PDFs, raw chats without consent, or unredacted personal identifiers.
+    """
+
+    __tablename__ = "training_feedback"
+
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("chat_messages.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    rating: Mapped[str] = mapped_column(String(8), nullable=False, index=True)
+    training_consent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    model_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    question_redacted: Mapped[str] = mapped_column(Text, nullable=False)
+    answer_redacted: Mapped[str] = mapped_column(Text, nullable=False)
+    correction_note_redacted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    domain_tag: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)

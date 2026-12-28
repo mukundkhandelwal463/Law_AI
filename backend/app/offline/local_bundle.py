@@ -32,8 +32,12 @@ _SETUP_PS1 = r"""# BharatLaw AI - Windows 11 Local Offline Setup Script
 # Creates local-only storage, SQLite DB, and lets you create your own local user ID (no cloud sync).
 param(
     [string]$InstallDir = "$env:LOCALAPPDATA\BharatLawAI",
-    [string]$RepoDir = (Get-Location).Path
+    [string]$RepoDir = (Get-Location).Path,
+    [ValidateSet("v1", "v2", "v3")][string]$ModelVersion = "v3"
 )
+
+$modelMap = @{ "v1" = "bharatlaw-legal"; "v2" = "bharatlaw-legal-v2"; "v3" = "bharatlaw-legal-v3" }
+$selectedModel = $modelMap[$ModelVersion]
 
 $ErrorActionPreference = "Stop"
 Write-Host "=== BharatLaw AI Local Windows 11 Setup ===" -ForegroundColor Yellow
@@ -73,7 +77,7 @@ OBJECT_STORAGE_BACKEND=local
 LOCAL_STORAGE_PATH=$storeDir
 LLM_PROVIDER=ollama
 LLM_BASE_URL=http://127.0.0.1:11434
-LLM_MODEL=bharatlaw-legal-v2
+LLM_MODEL=$selectedModel
 LLM_TIMEOUT_SECONDS=120.0
 ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 "@ | Set-Content -Path $envFile -Encoding UTF8
@@ -110,7 +114,7 @@ echo All cases, chats, and uploaded PDFs stay strictly on this laptop.
 if not exist "%~dp0offline.env" (
     echo Note: Using project workspace offline database if present.
 )
-start "BharatLaw Backend" cmd /k "set APP_MODE=offline && set APP_ENV=development && set LLM_MODEL=bharatlaw-legal-v2 && cd /d %CD%\backend && ..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
+start "BharatLaw Backend" cmd /k "set APP_MODE=offline && set APP_ENV=development && set LLM_MODEL=bharatlaw-legal-v3 && cd /d %CD%\backend && ..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
 start "BharatLaw Frontend" cmd /k "npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173"
 timeout /t 4 >nul
 start http://127.0.0.1:5173/assistant
