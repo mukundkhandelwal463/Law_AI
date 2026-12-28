@@ -51,7 +51,7 @@ services:
       - key: LLM_BASE_URL
         sync: false
       - key: LLM_MODEL
-        value: qwen2.5:7b-instruct
+        value: bharatlaw-legal-v3
       - key: QDRANT_URL
         sync: false
       - key: QDRANT_API_KEY

@@ -16,15 +16,16 @@ BharatLaw AI ships **both** a public **Website & Download Hub** (`/website`, `/o
 4. When prompted (or right after the first URL is assigned), set:
    - `PUBLIC_APP_URL` = `https://<your-service>.onrender.com`
    - `ALLOWED_ORIGINS` = `https://<your-service>.onrender.com`
-   - Optional: `LLM_BASE_URL` (self-hosted GPU Ollama/vLLM endpoint) and `LLM_MODEL` (e.g., `qwen2.5:7b-instruct`). Leave `LLM_BASE_URL` unset if running verified-RAG-only mode until you attach a GPU host.
+   - Optional: `LLM_BASE_URL` (self-hosted GPU Ollama/vLLM endpoint) and `LLM_MODEL` (e.g., `bharatlaw-legal-v3` or `qwen2.5:7b-instruct`). Leave `LLM_BASE_URL` unset if running verified-RAG-only mode until you attach a GPU host.
    - Optional: `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` for real email verification in Online Mode.
-   - Optional Docker build arg `VITE_MODEL_DOWNLOAD_URL` if you host `bharatlaw-v2-q4_k_m.gguf` publicly (e.g., Hugging Face or object storage) — exposes a direct download button on `/website` and `/offline`.
+   - Optional Docker build args `VITE_MODEL_V1_URL`, `VITE_MODEL_V2_URL`, and `VITE_MODEL_V3_URL` to wire public `.gguf` download buttons for all three versions inside `ModelVersionsHub` on `/website` and `/offline` (`v2` defaults to the public Google Drive mirror in `frontend/src/lib/links.ts`).
+   - Run `alembic upgrade head` (latest revision: `0013_training_feedback`) — creates the DPDP-safe opt-in, PII-redacted `training_feedback` table exported exclusively by admins (`GET /api/v1/admin/training-feedback/export`).
 5. Wait for `/api/v1/health` to turn green, then open:
    - `https://<your-service>.onrender.com/website` (public landing page & downloads)
    - `https://<your-service>.onrender.com/offline` (Windows installer & model setup hub)
    - `https://<your-service>.onrender.com/assistant` (Online Mode workspace)
 
-> **Free-tier note:** Render's free PostgreSQL tier expires after a short trial period and free web services sleep when idle; local disk storage (`OBJECT_STORAGE_BACKEND=local`) is ephemeral on free/standard containers. Upgrade to a managed Starter Postgres + persistent disk or S3-compatible bucket (R2 / MinIO / S3) before storing production law-firm files.
+> **Free-tier note:** Render's free PostgreSQL tier expires after a short trial period and free web services sleep when idle; local disk storage (`OBJECT_STORAGE_BACKEND=local`) is ephemeral on free/standard containers. Upgrade to a managed Starter Postgres + persistent disk or S3-compatible bucket (R2 / MinIO / S3) before storing production law-firm files. For AWS Mumbai (`ap-south-1`) deployment, see [`infra/aws/terraform/README.md`](../infra/aws/terraform/README.md) (rotate any previously exposed credentials before applying).
 
 ---
 

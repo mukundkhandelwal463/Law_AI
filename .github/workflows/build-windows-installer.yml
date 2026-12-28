@@ -78,6 +78,7 @@ jobs:
             --hidden-import "app.judgments.models" `
             --hidden-import "app.rag.models" `
             --hidden-import "app.assistant.models" `
+            --hidden-import "app.assistant.feedback" `
             --hidden-import "app.books.models" `
             --hidden-import "app.cases.models" `
             --hidden-import "app.case_intelligence.models" `

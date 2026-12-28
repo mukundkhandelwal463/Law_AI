@@ -1,5 +1,9 @@
-# Step-by-Step Guide: Creating BharatLaw AI v3 (`3B` First → `7B` Later)
+# Step-by-Step Guide: Creating BharatLaw AI v3 (`3B` Complete → `v3.1` / `7B` Next)
 
+> **Status (December 28, 2026):** **Steps 1–6 (SFT `3B`) are COMPLETE** — `13/13` target v3 official laws verified (`16` ingested into local SQLite: `699` docs / `8,103` chunks), `v3_chunks.jsonl` built (`74,870` clean English chunks, SHA-256 `5da8f114...6f64a`), Kaggle dual-T4 run finished (`1,200` train / `120` val, `eval_loss 0.1826`, **`94.2%` val pass**, **`5/6` live Ollama strict pass**), and `bharatlaw-v3-3b-q4_k_m.gguf` (`1,840.51 MiB`) loaded as default in Ollama.
+>
+> **Next for `v3.1`:** (1) Rebalance `REGIME` (`35%` IPC/CrPC/IEA vs. `1.4%` in `v3`, `35%` BNS/BNSS/BSA, `30%` mixed), (2) balance post-filter abstentions to `18–20%` (vs. `32.3%/37.5%`), (3) add `3–6` question cases, (4) run `mine` → `dpo` (require `limitations` key on refusals), and (5) execute Step 7 blind eval (`scripts/eval_v3_blind.py`). See [`docs/BharatLaw_AI_Research_Paper.md`](../docs/BharatLaw_AI_Research_Paper.md).
+>
 > **Golden Rule:** **Cases 5–8 and their answer keys MUST stay outside this repo, outside `v3_chunks.jsonl`, and outside Kaggle.** They are used only in Step 7 (blind evaluation).
 
 ---

@@ -296,11 +296,12 @@ ruff check ml
 ---
 
 ## Documentation
+- [Research Paper Preprint, Full Model Report & Improvement Roadmap (Markdown + BibTeX)](docs/BharatLaw_AI_Research_Paper.md)
 - [Product & Technical Specification](docs/SPEC.md)
 - [Build Progress Tracker](docs/PROGRESS.md)
 - [Data Sources, Attributions & Licences](docs/DATA_SOURCES_RIGHTS.md)
 - [Known Limitations & Safeguards](docs/LIMITATIONS.md)
-- [Windows 11 Offline Setup Guide](docs/WINDOWS_11_OFFLINE_SETUP.md)
+- [Windows 11 Offline Setup Guide (`v1` / `v2` / `v3`)](docs/WINDOWS_11_OFFLINE_SETUP.md)
 - [Backup & Restore Runbook](docs/RUNBOOK_BACKUP_RESTORE.md)
 - [v3 Step-by-Step Kaggle Training Guide](ml/V3_STEP_BY_STEP_GUIDE.md)
 - [v3 Engineering Plan](ml/V3_PLAN.md)
