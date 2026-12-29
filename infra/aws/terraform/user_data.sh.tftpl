@@ -65,11 +65,16 @@ ALLOWED_ORIGINS=$${PUBLIC_URL}
 LLM_PROVIDER=ollama
 LLM_BASE_URL=${llm_base_url}
 LLM_MODEL=${llm_model}
+RETRIEVAL_MIN_SCORE=0.20
 PORT=8000
 EOF
 
 # 6. Build and run single-origin container (serves /website, /offline, /assistant, /api/v1/*)
-docker build -f infra/docker/Dockerfile.online -t bharatlaw-ai:latest .
+docker build -f infra/docker/Dockerfile.online \
+  --build-arg "VITE_MODEL_V1_URL=${model_v1_url}" \
+  --build-arg "VITE_MODEL_V2_URL=${model_v2_url}" \
+  --build-arg "VITE_MODEL_V3_URL=${model_v3_url}" \
+  -t bharatlaw-ai:latest .
 docker rm -f bharatlaw-ai >/dev/null 2>&1 || true
 
 if [[ -n "$PUBLIC_DOMAIN" ]]; then

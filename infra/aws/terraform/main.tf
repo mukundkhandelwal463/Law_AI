@@ -108,6 +108,9 @@ resource "aws_instance" "bharatlaw" {
     public_domain = var.public_domain
     llm_base_url  = var.llm_base_url
     llm_model     = var.llm_model
+    model_v1_url  = var.model_v1_url
+    model_v2_url  = var.model_v2_url
+    model_v3_url  = var.model_v3_url
   })
 
   user_data_replace_on_change = false

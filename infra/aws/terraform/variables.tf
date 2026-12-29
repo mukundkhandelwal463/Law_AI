@@ -74,3 +74,21 @@ variable "key_pair_name" {
   type        = string
   default     = ""
 }
+
+variable "model_v1_url" {
+  description = "Optional public download URL for bharatlaw-q4_k_m.gguf (v1)."
+  type        = string
+  default     = ""
+}
+
+variable "model_v2_url" {
+  description = "Optional public download URL for bharatlaw-v2-q4_k_m.gguf (v2)."
+  type        = string
+  default     = ""
+}
+
+variable "model_v3_url" {
+  description = "Optional public download URL for bharatlaw-v3-3b-q4_k_m.gguf (v3)."
+  type        = string
+  default     = ""
+}

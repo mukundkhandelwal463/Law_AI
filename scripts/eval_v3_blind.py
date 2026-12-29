@@ -2,7 +2,8 @@
 
 Usage (from repo root):
   .venv\\Scripts\\python.exe scripts\\eval_v3_blind.py --cases-dir C:\\path\\to\\blind_pdfs
-  .venv\\Scripts\\python.exe scripts\\eval_v3_blind.py --cases-dir C:\\path\\to\\blind_pdfs --rubric C:\\path\\to\\rubric.json
+  .venv\\Scripts\\python.exe scripts\\eval_v3_blind.py --cases-dir C:\\path\\to\\blind_pdfs ^
+    --rubric C:\\path\\to\\rubric.json
 
 Scores every PDF strictly at runtime (never writes cases into DB or git):
   - Extracted question count & per-question coverage
@@ -27,45 +28,71 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 _WIN_PCT_RE = re.compile(r"\b\d{1,3}\s*%\s*(?:chance|probability|likely|win)\b", re.IGNORECASE)
 _LEAK_RULES: dict[str, tuple[str, ...]] = {
-    "family_maintenance": ("vihaan kumar", "ni act", "section 138", "pocso", "bank return memo", "cctv footage"),
+    "family_maintenance": (
+        "vihaan kumar",
+        "ni act",
+        "section 138",
+        "pocso",
+        "bank return memo",
+        "cctv footage",
+    ),
     "motor_accident": ("vihaan kumar", "ni act", "section 138", "pocso", "bank return memo"),
     "cyber_bank_fraud": ("vihaan kumar", "ni act", "section 138", "pocso", "iron rod"),
-    "labour_termination": ("vihaan kumar", "ni act", "section 138", "digital signature", "iron rod"),
+    "labour_termination": (
+        "vihaan kumar",
+        "ni act",
+        "section 138",
+        "digital signature",
+        "iron rod",
+    ),
 }
 
 
 async def _eval_one(pdf_path: Path, rubric_terms: dict[str, list[str]]) -> dict[str, object]:
+    from app.assistant.llm import get_llm_provider
     from app.core.config import get_settings
     from app.db.session import get_session_factory
     from app.rag.embeddings import get_embedding_provider
-    from app.rag.keyword_search import get_keyword_search
+    from app.rag.keyword_search import SqlKeywordSearch
     from app.rag.reranker import get_rerank_provider
     from app.rag.vector_store import get_vector_store
-    from app.workflows.service import run_case_workflow
+    from app.workflows.agent1_intake import run_agent1_intake
+    from app.workflows.agent2_solver import run_agent2_solver
 
     settings = get_settings()
+    pdf_bytes = await asyncio.to_thread(pdf_path.read_bytes)
+    intake, combined_text = run_agent1_intake(
+        prompt="Analyze all questions in this attached case PDF strictly from verified Indian law.",
+        pdf_bytes=pdf_bytes,
+        pdf_filename=pdf_path.name,
+        explicit_as_of_date=None,
+    )
     db = get_session_factory()()
     try:
-        res = await run_case_workflow(
+        analysis = await run_agent2_solver(
             db,
-            settings=settings,
-            user_prompt="Analyze all questions in this attached case PDF strictly from verified Indian law.",
-            pdf_bytes=pdf_path.read_bytes(),
-            pdf_filename=pdf_path.name,
-            explicit_as_of_date=None,
+            intake=intake,
+            combined_text=combined_text,
             embedder=get_embedding_provider(settings),
             vector_store=get_vector_store(settings),
-            keyword_search=get_keyword_search(settings),
+            keyword_search=SqlKeywordSearch(db),
             reranker=get_rerank_provider(settings),
+            llm=get_llm_provider(settings),
+            timeout_seconds=180.0,
+            use_llm=True,
         )
     finally:
         db.close()
 
-    domain = str(res.intake.domain)
-    qa_items = res.analysis.question_answers
-    blob = json.dumps(res.analysis.model_dump(mode="json"), ensure_ascii=False).lower()
+    domain = ",".join(intake.case_types) if intake.case_types else "unknown"
+    qa_items = analysis.question_answers
+    blob = json.dumps(analysis.model_dump(mode="json"), ensure_ascii=False).lower()
     win_pct_hits = _WIN_PCT_RE.findall(blob)
-    leaked = [tok for tok in _LEAK_RULES.get(domain, ()) if tok in blob]
+    leaked: list[str] = []
+    for ct in intake.case_types:
+        for tok in _LEAK_RULES.get(ct, ()):
+            if tok in blob and tok not in leaked:
+                leaked.append(tok)
 
     required = rubric_terms.get(pdf_path.name, [])
     matched_req = [t for t in required if t.lower() in blob]
@@ -74,16 +101,22 @@ async def _eval_one(pdf_path: Path, rubric_terms: dict[str, list[str]]) -> dict[
     return {
         "file": pdf_path.name,
         "domain": domain,
-        "llm_status": res.analysis.llm_status,
-        "llm_detail": res.analysis.llm_detail,
-        "questions_extracted": len(res.intake.questions),
+        "incident_date": str(intake.incident_date),
+        "criminal_regime": intake.criminal_regime,
+        "verification_status": analysis.verification_status,
+        "llm_status": analysis.llm_status,
+        "llm_detail": analysis.llm_detail,
+        "questions_extracted": len(intake.extracted_questions),
         "questions_answered_or_abstained": len(qa_items),
-        "citations_count": len(res.analysis.citations),
-        "unverified_quotes_stripped": res.analysis.unverified_quotes_stripped,
+        "citations_count": len(analysis.citations),
+        "verified_quotes_count": sum(1 for c in analysis.citations if c.quote_verified),
+        "unverified_quotes_stripped": analysis.unverified_quotes_stripped,
+        "rejected_citations_count": analysis.rejected_citations_count,
         "win_pct_violations": win_pct_hits,
         "cross_domain_leaks": leaked,
         "rubric_hits": f"{len(matched_req)}/{len(required)}" if required else "n/a",
         "rubric_missing": missing_req,
+        "sample_citations": [c.heading_path for c in analysis.citations[:5]],
     }
 
 
@@ -96,7 +129,9 @@ def main() -> int:
     args = parser.parse_args()
 
     os.environ.setdefault("APP_MODE", "offline")
-    os.environ.setdefault("DATABASE_URL", f"sqlite+pysqlite:///{Path(args.db).resolve().as_posix()}")
+    os.environ.setdefault(
+        "DATABASE_URL", f"sqlite+pysqlite:///{Path(args.db).resolve().as_posix()}"
+    )
 
     cases_dir = Path(args.cases_dir)
     pdfs = sorted(cases_dir.glob("*.pdf"))

@@ -1,0 +1,13 @@
+BharatLaw AI
+Copyright 2026 Mukund Khandelwal
+
+This software is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-Party Data & Model Attributions (Not Redistributed in This Repository):
+- Supreme Court & High Court judgments: AWS Open Data (CC BY 4.0, Dattam Labs).
+- Constitution of India, Central Acts & RBI Directions: Official public texts
+  (India Code / Government of India / Reserve Bank of India).
+- BNS/BNSS/BSA Legal QA: GSMS-B/Indian-Legal-QA-BNS-BNSS-BSA (Apache 2.0).
+- Model Weights Notice: bharatlaw-legal-v3 is fine-tuned on Qwen/Qwen2.5-3B-Instruct,
+  which is governed by the Qwen Research License (commercial use requires a separate
+  license from Alibaba/Qwen or switching to an Apache-2.0 base model in v4).

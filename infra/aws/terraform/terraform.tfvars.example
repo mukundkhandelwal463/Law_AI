@@ -16,5 +16,12 @@ ssh_allowed_cidr = ""
 public_domain = ""
 
 # Optional: Connect a self-hosted GPU Ollama/vLLM server later (leave empty for verified RAG mode).
+# Note: t3.small (2 GiB RAM) runs verified-RAG Online Mode; bharatlaw-legal-v3 (1.80 GiB GGUF)
+# needs a separate GPU or larger host pointed to via llm_base_url.
 llm_base_url = ""
 llm_model    = "bharatlaw-legal-v3"
+
+# Optional public download URLs shown inside ModelVersionsHub (/website & /offline):
+model_v1_url = ""
+model_v2_url = ""
+model_v3_url = ""
