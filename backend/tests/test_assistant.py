@@ -247,6 +247,47 @@ def test_verifier_strips_fabricated_citations_bad_quotes_and_injection_outputs(
     prev_override = app.dependency_overrides.get(get_llm_provider_dep)  # type: ignore[attr-defined]
     app.dependency_overrides[get_llm_provider_dep] = lambda: stub  # type: ignore[attr-defined]
     try:
+        # Both citations fail (1 unknown chunk_id + 1 mismatched quote) -> MUST drop both & abstain
+        abstain_resp = client.post(
+            "/api/v1/legal/ask",
+            json={"query": "Article 21 protection of life and personal liberty"},
+            headers=user_headers,
+        )
+        assert abstain_resp.status_code == 200
+        adata = abstain_resp.json()
+        assert adata["verification_status"] == AnswerVerificationStatus.ABSTAINED.value
+        assert adata["citations"] == []
+        assert adata["answer"]["rejected_citations_count"] >= 2
+        assert adata["answer"]["unverified_quotes_stripped"] == 1
+
+        # 1 real verbatim quote + 1 fake citation + inline fake reporters -> only real survives
+        real_snippet = "No person shall be deprived of his life"
+        partial_stub = _StubLLMProvider(
+            json.dumps(
+                {
+                    "abstained": False,
+                    "direct_answer": "See fictional 2099 INSC 999 and Section 999 on Article 21.",
+                    "applicable_provisions": "Article 21 protects life.",
+                    "relevant_judgments": "Per (2098) 99 SCC 777, unlimited bail applies.",
+                    "current_legal_position": "Verified under Article 21.",
+                    "secondary_commentary": "None.",
+                    "limitations": "Verify updates.",
+                    "citations": [
+                        {
+                            "chunk_id": fabricated_chunk,
+                            "quoted_text": "Totally fabricated statutory rule",
+                            "claim_summary": "Fake",
+                        },
+                        {
+                            "chunk_id": real_chunk_id,
+                            "quoted_text": real_snippet,
+                            "claim_summary": "Verbatim Article 21 quote",
+                        },
+                    ],
+                }
+            )
+        )
+        app.dependency_overrides[get_llm_provider_dep] = lambda: partial_stub  # type: ignore[attr-defined]
         partial_resp = client.post(
             "/api/v1/legal/ask",
             json={"query": "Article 21 protection of life and personal liberty"},
@@ -260,13 +301,13 @@ def test_verifier_strips_fabricated_citations_bad_quotes_and_injection_outputs(
         )
         assert len(pdata["citations"]) == 1
         assert pdata["citations"][0]["chunk_id"] == real_chunk_id
-        assert pdata["citations"][0]["quote_verified"] is False
-        assert "could not be verified verbatim" in pdata["citations"][0]["quoted_text"].lower()
+        assert pdata["citations"][0]["quote_verified"] is True
         assert "2099 INSC 999" not in pdata["answer"]["direct_answer"]
+        assert "999" not in pdata["answer"]["direct_answer"]
         assert "[Unverified citation removed]" in pdata["answer"]["direct_answer"]
+        assert "[Unverified section removed]" in pdata["answer"]["direct_answer"]
         assert "(2098) 99 SCC 777" not in pdata["answer"]["relevant_judgments"]
-        assert pdata["answer"]["rejected_citations_count"] >= 3
-        assert pdata["answer"]["unverified_quotes_stripped"] == 1
+        assert pdata["answer"]["rejected_citations_count"] >= 4
 
         # If ALL cited chunk IDs are fabricated, verifier forces abstention cleanly
         only_fake = _StubLLMProvider(

@@ -37,8 +37,41 @@ from app.workflows.models import (
 )
 
 _CASE_CITATION_RE = re.compile(
-    r"(?:\b\d{4}\s+INSC\s+\d+\b|\(\d{4}\)\s+\d+\s+SCC\s+\d+\b|\bAIR\s+\d{4}\s+SC\s+\d+\b)"
+    r"(?:\b\d{4}\s+INSC\s+\d+\b"
+    r"|\(\d{4}\)\s+\d+\s+SCC\s+\d+\b"
+    r"|\b\d{4}\s+SCC\s+OnLine\s+[A-Za-z]+\s+\d+\b"
+    r"|\[?\d{4}\]?\s+\d+\s+SCR\s+\d+\b"
+    r"|\bAIR\s+\d{4}\s+(?:SC|Del|Bom|Mad|Cal|All|Ker|Kar|Guj|P&H|Pat|Raj|MP|AP|TS)\s+\d+\b)",
+    re.IGNORECASE,
 )
+_SECTION_NUM_RE = re.compile(
+    r"\b(?:section|sec\.?|s\.)\s*(\d+[A-Z]?(?:\([0-9a-zA-Z]+\))*)",
+    re.IGNORECASE,
+)
+
+
+def _strip_unverified_sections(
+    text: str,
+    combined_source_lower: str,
+    removed_out: list[str] | None = None,
+) -> tuple[str, int]:
+    """Replace statutory section references absent from retrieved chunks on word boundaries."""
+    removed = 0
+
+    def _repl(m: re.Match[str]) -> str:
+        nonlocal removed
+        sec_num = m.group(1)
+        base_num = re.split(r"[\(\s]", sec_num.lower())[0]
+        if base_num and not re.search(rf"\b{re.escape(base_num)}\b", combined_source_lower):
+            removed += 1
+            if removed_out is not None and sec_num not in removed_out:
+                removed_out.append(sec_num)
+            return "[Unverified section removed]"
+        return m.group(0)
+
+    return _SECTION_NUM_RE.sub(_repl, text), removed
+
+
 _WS_RE = re.compile(r"\s+")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 _WIN_PCT_RE = re.compile(r"\b\d{1,3}\s*%\s*(?:chance|probability|likelihood)\b", re.IGNORECASE)
@@ -1465,6 +1498,12 @@ def _answer_extracted_questions(
     llm_qa_map: dict[int, tuple[str, list[str]]] = {}
     raw_qas = parsed_llm.get("question_answers") if (parsed_llm and not llm_abstained) else None
     hit_by_id = {str(h.chunk_id): h for h in live_hits}
+    combined_src_lower = " ".join(f"{h.heading_path} {h.text}" for h in live_hits).lower()
+    allowed_case_cits_qa = {
+        _norm_ws(m)
+        for h in live_hits
+        for m in _CASE_CITATION_RE.findall(f"{h.heading_path} {h.text} {h.citation_label or ''}")
+    }
     if isinstance(raw_qas, list):
         for entry in raw_qas:
             if not isinstance(entry, dict):
@@ -1474,6 +1513,15 @@ def _answer_extracted_questions(
             except (TypeError, ValueError):
                 continue
             ans = _strip_win_percentages(str(entry.get("answer") or "").strip())
+            ans, _ = _strip_unverified_sections(ans, combined_src_lower)
+            ans = _CASE_CITATION_RE.sub(
+                lambda m: (
+                    m.group(0)
+                    if _norm_ws(m.group(0)) in allowed_case_cits_qa
+                    else "[Unverified citation removed]"
+                ),
+                ans,
+            )
             if num <= 0 or len(ans) < 16:
                 continue
             cids_raw = entry.get("chunk_ids")
@@ -2155,19 +2203,30 @@ async def run_agent2_solver(
                 timeout=timeout_seconds,
             )
             parsed_llm = _parse_json_obj(raw_out)
-            llm_used_ok = parsed_llm is not None
-            if llm_used_ok:
-                if bool(parsed_llm and parsed_llm.get("abstained")):
+            if bool(getattr(llm, "last_fallback_used", False)):
+                reason = str(getattr(llm, "last_fallback_reason", None) or "LLM unavailable")
+                llm_used_ok = False
+                llm_status = "fallback_no_llm"
+                llm_detail = f"Ollama fallback ({reason})"
+                warnings.append(
+                    f"Offline LLM fallback active ({reason}): local Ollama did not respond; "
+                    "showing deterministic source-extract summary (not LLM reasoning)."
+                )
+            elif parsed_llm is not None:
+                llm_used_ok = True
+                if bool(parsed_llm.get("abstained")):
                     llm_status = "abstained"
                     llm_detail = "Model abstained"
                 else:
                     llm_status = "used_ok"
                     llm_detail = f"JSON OK ({model_name})"
             else:
+                llm_used_ok = False
                 llm_status = "bad_json"
                 llm_detail = "Non-JSON output"
                 warnings.append(
-                    "Self-hosted LLM returned non-JSON output; showing strictly verified RAG source synthesis."
+                    "Self-hosted LLM returned non-JSON output; "
+                    "showing strictly verified RAG source synthesis."
                 )
         except TimeoutError:
             llm_status = "timeout"
@@ -2208,6 +2267,8 @@ async def run_agent2_solver(
             )
             if not q_ok:
                 unverified_quotes += 1
+                rejected_count += 1
+                continue
             verified_cits.append(
                 WorkflowCitation(
                     chunk_id=cid,
@@ -2217,8 +2278,8 @@ async def run_agent2_solver(
                     authority_level="primary" if hit.authority_level == "primary" else "secondary",
                     heading_path=hit.heading_path,
                     citation_label=hit.citation_label,
-                    quoted_text=raw_q if q_ok else _clean_excerpt(hit.text, 240),
-                    quote_verified=q_ok,
+                    quoted_text=raw_q,
+                    quote_verified=True,
                     source_url=_human_source_url(hit),
                 )
             )
@@ -2238,10 +2299,13 @@ async def run_agent2_solver(
                 heading_path=h.heading_path,
                 citation_label=h.citation_label,
                 quoted_text=_clean_excerpt(h.text, 240),
-                quote_verified=True,
+                quote_verified=False,
                 source_url=_human_source_url(h),
             )
         )
+
+    combined_source_lower = " ".join(f"{h.heading_path} {h.text}" for h in live_hits).lower()
+    ungrounded_sections: list[str] = []
 
     allowed_case_cits = {
         _norm_ws(m)
@@ -2304,7 +2368,12 @@ async def run_agent2_solver(
             rejected_count += 1
             return "[Unverified citation removed]"
 
-        return _CASE_CITATION_RE.sub(_repl, val)
+        val = _CASE_CITATION_RE.sub(_repl, val)
+        val, sec_removed = _strip_unverified_sections(
+            val, combined_source_lower, ungrounded_sections
+        )
+        rejected_count += sec_removed
+        return val
 
     llm_abstained = bool(parsed_llm and parsed_llm.get("abstained"))
     substantive_fb = _format_verified_section_digest(
@@ -2387,18 +2456,23 @@ async def run_agent2_solver(
         fav_count=len(fav_cases),
         adv_count=len(adv_cases),
     )
+    if ungrounded_sections:
+        warnings.append(
+            "Unverified statutory section reference(s) removed from brief: "
+            + ", ".join(f"s.{s}" for s in ungrounded_sections[:8])
+        )
     ver_status = (
         "verified"
         if (rejected_count == 0 and unverified_quotes == 0 and llm_used_ok and not llm_abstained)
         else (
-            "rag_grounded_verified"
-            if not llm_used_ok or llm_abstained
-            else "partial_unverified_stripped"
+            "abstained"
+            if llm_abstained
+            else ("fallback_no_llm" if not llm_used_ok else "partial_unverified_stripped")
         )
     )
 
     return Agent2AnalysisResult(
-        model_name=model_name if llm_used_ok else f"{model_name} (RAG-verified fallback)",
+        model_name=model_name if llm_used_ok else f"{model_name} (fallback-no-llm)",
         verification_status=ver_status,
         abstained=False,
         executive_summary=_scrub(

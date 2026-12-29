@@ -257,13 +257,22 @@ async def ask_legal_question(
         raw_llm_output=raw_output,
         retrieval_outcome=retrieval,
     )
+    persisted_model_name = model_name
+    if bool(getattr(llm, "last_fallback_used", False)):
+        reason = str(getattr(llm, "last_fallback_reason", None) or "LLM unavailable")
+        persisted_model_name = f"{model_name} (fallback-no-llm)"
+        verified.warnings.insert(
+            0,
+            f"Offline LLM fallback active ({reason}): local Ollama did not respond; "
+            "showing deterministic source-extract synthesis instead of model reasoning.",
+        )
     _user_msg, assistant_msg = _persist_turn(
         db,
         session=session,
         owner_id=owner_id,
         query=query,
         verified=verified,
-        model_name=model_name,
+        model_name=persisted_model_name,
         request_id=request_id,
     )
     return session, assistant_msg, retrieval, verified
@@ -328,10 +337,12 @@ async def stream_legal_question_events(
     yield f"event: analysis\ndata: {json.dumps(analysis_payload)}\n\n"
 
     chunks: list[str] = []
+    yield f"event: status\ndata: {json.dumps({'stage': 'generating'})}\n\n"
     try:
+        # Buffer raw LLM output until deterministic verification completes so unverified
+        # quotes, reporter citations, or statutory section numbers never flash in the UI.
         async for token in llm.stream(system_prompt, user_prompt):
             chunks.append(token)
-            yield f"event: token\ndata: {json.dumps({'token': token})}\n\n"
     except (TimeoutError, httpx.HTTPError) as exc:
         db.rollback()
         err_payload = {
@@ -341,18 +352,30 @@ async def stream_legal_question_events(
         yield f"event: error\ndata: {json.dumps(err_payload)}\n\n"
         return
 
+    yield f"event: status\ndata: {json.dumps({'stage': 'verifying'})}\n\n"
     verified = verify_and_assemble_answer(
         db,
         raw_llm_output="".join(chunks),
         retrieval_outcome=retrieval,
     )
+    persisted_model_name = model_name
+    if bool(getattr(llm, "last_fallback_used", False)):
+        reason = str(getattr(llm, "last_fallback_reason", None) or "LLM unavailable")
+        persisted_model_name = f"{model_name} (fallback-no-llm)"
+        verified.warnings.insert(
+            0,
+            f"Offline LLM fallback active ({reason}): local Ollama did not respond; "
+            "showing deterministic source-extract synthesis instead of model reasoning.",
+        )
+    # Emit only verified direct_answer text over the token channel
+    yield f"event: token\ndata: {json.dumps({'token': verified.answer.direct_answer})}\n\n"
     _user_msg, assistant_msg = _persist_turn(
         db,
         session=session,
         owner_id=owner_id,
         query=query,
         verified=verified,
-        model_name=model_name,
+        model_name=persisted_model_name,
         request_id=request_id,
     )
 
@@ -365,7 +388,7 @@ async def stream_legal_question_events(
         "verification_status": verified.verification_status,
         "warnings": verified.warnings,
         "prompt_version": PROMPT_VERSION,
-        "model_name": model_name,
+        "model_name": persisted_model_name,
     }
     yield f"event: verified\ndata: {json.dumps(final_payload)}\n\n"
     yield "event: done\ndata: {}\n\n"

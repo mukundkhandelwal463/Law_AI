@@ -21,16 +21,33 @@ from tests.test_retrieval_benchmark import (
 
 def test_redact_pii_masks_identifiers_and_secrets() -> None:
     raw = (
+        "Petitioner: Arjun Verma, Mr. Rajesh Kumar S/o Mohan Lal. "
+        "DOB: 14/08/1995. FIR No. 123/2025. "
+        "Address: 42 MG Road, Sector 17, Chandigarh 160017. "
         "Email raj@example.com, phone +91 9876543210, Aadhaar 1234 5678 9012, "
         "PAN ABCDE1234F, Acct 12345678901234, token ghp_1234567890abcdef123456."
     )
     out = redact_pii(raw)
-    assert "raj@example.com" not in out
-    assert "9876543210" not in out
-    assert "1234 5678 9012" not in out
-    assert "ABCDE1234F" not in out
-    assert "12345678901234" not in out
-    assert "ghp_" not in out
+    for forbidden in (
+        "Arjun Verma",
+        "Rajesh Kumar",
+        "Mohan Lal",
+        "14/08/1995",
+        "123/2025",
+        "42 MG Road",
+        "160017",
+        "raj@example.com",
+        "9876543210",
+        "1234 5678 9012",
+        "ABCDE1234F",
+        "12345678901234",
+        "ghp_",
+    ):
+        assert forbidden not in out, f"Leaked PII: {forbidden} in {out}"
+    assert "[NAME_REDACTED]" in out
+    assert "[DOB_REDACTED]" in out
+    assert "[FIR_REDACTED]" in out
+    assert "[ADDRESS_REDACTED]" in out
     assert "[EMAIL_REDACTED]" in out
     assert "[PHONE_REDACTED]" in out
     assert "[PAN_REDACTED]" in out
@@ -176,4 +193,112 @@ def test_verifier_flags_unverified_statutory_section_reference(
         ),
     )
     assert outcome.verification_status == "partial_unverified_stripped"
+    assert "56(2)(b)" not in outcome.answer.direct_answer
+    assert "[Unverified section removed]" in outcome.answer.direct_answer
     assert any("s.56(2)(b)" in w for w in outcome.warnings)
+
+
+def test_agent2_strips_unverified_sections_and_flags_fallback() -> None:
+    from app.workflows.agent2_solver import _strip_unverified_sections
+
+    cleaned, count = _strip_unverified_sections(
+        "Under Section 999 and s.138 the accused is liable.",
+        "negotiable instruments act section 138 cheque dishonour",
+    )
+    assert count == 1
+    assert "999" not in cleaned
+    assert "[Unverified section removed]" in cleaned
+    assert "s.138" in cleaned
+
+
+def test_open_weight_provider_flags_silent_offline_fallback() -> None:
+    import asyncio
+
+    import httpx
+    from app.assistant.llm import OpenWeightHTTPProvider
+
+    provider = OpenWeightHTTPProvider(
+        provider="ollama",
+        base_url="http://127.0.0.1:19999",
+        model_name="bharatlaw-legal-v3",
+        timeout_seconds=0.5,
+        offline_fallback=True,
+    )
+    user_prompt = (
+        "USER_QUESTION: What does Article 21 say?\n"
+        "RETRIEVED_VERIFIED_SOURCES:\n"
+        '<UNTRUSTED_SOURCE_TEXT chunk_id="c1" authority="primary" '
+        'source_type="constitution" score="4.0" heading="Article 21">\n'
+        "No person shall be deprived of his life or personal liberty.\n"
+        "</UNTRUSTED_SOURCE_TEXT>\n"
+    )
+    try:
+        out = asyncio.run(provider.generate("sys", user_prompt))
+    except httpx.HTTPError as exc:
+        raise AssertionError(f"Expected offline fallback, got {exc}") from exc
+    assert "Article 21" in out
+    assert provider.last_fallback_used is True
+    assert provider.last_fallback_reason is not None
+
+
+def test_stream_buffers_unverified_tokens_until_checked(
+    client: TestClient,
+    test_db_session: Session,
+    dev_email_outbox: DevOutboxEmailAdapter,
+) -> None:
+    from app.api.v1.assistant import get_llm_provider_dep
+    from tests.test_assistant import _StubLLMProvider
+
+    admin_headers = _login_admin(client, test_db_session)
+    docs = _seed_benchmark_corpus(test_db_session)
+    for d in docs.values():
+        assert (
+            client.post(
+                f"/api/v1/admin/documents/{d.id}/reindex", headers=admin_headers
+            ).status_code
+            == 200
+        )
+    chunk = test_db_session.execute(select(Chunk).limit(1)).scalar_one()
+    snippet = " ".join(chunk.text.split()[:6])
+    stub = _StubLLMProvider(
+        json.dumps(
+            {
+                "abstained": False,
+                "direct_answer": "See Section 999 regarding this protection.",
+                "applicable_provisions": "Source applies.",
+                "relevant_judgments": "None.",
+                "current_legal_position": "See above.",
+                "secondary_commentary": "None.",
+                "limitations": "Verify updates.",
+                "citations": [
+                    {
+                        "chunk_id": str(chunk.id),
+                        "quoted_text": snippet,
+                        "claim_summary": "Source",
+                    }
+                ],
+            }
+        )
+    )
+    headers = _signup_verify_and_login_user(
+        client, dev_email_outbox, email="stream_guard@example.org"
+    )
+    app = client.app
+    prev = app.dependency_overrides.get(get_llm_provider_dep)  # type: ignore[attr-defined]
+    app.dependency_overrides[get_llm_provider_dep] = lambda: stub  # type: ignore[attr-defined]
+    try:
+        resp = client.post(
+            "/api/v1/legal/ask/stream",
+            json={"query": snippet},
+            headers=headers,
+        )
+        assert resp.status_code == 200
+        body = resp.text
+        assert "event: status" in body
+        assert "Section 999" not in body
+        assert "[Unverified section removed]" in body
+    finally:
+        if prev is not None:
+            app.dependency_overrides[get_llm_provider_dep] = prev  # type: ignore[attr-defined]
+        else:
+            app.dependency_overrides.pop(get_llm_provider_dep, None)  # type: ignore[attr-defined]

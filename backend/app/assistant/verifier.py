@@ -236,12 +236,8 @@ def verify_and_assemble_answer(
 
         if not quote_ok:
             unverified_quotes += 1
-            rendered_quote = (
-                "[Exact quote could not be verified verbatim against stored passage — "
-                "refer to linked source record.]"
-            )
-        else:
-            rendered_quote = raw_quote
+            rejected_count += 1
+            continue
 
         verified_citations.append(
             VerifiedCitation(
@@ -252,8 +248,8 @@ def verify_and_assemble_answer(
                 authority_level=hit.authority_level,
                 heading_path=hit.heading_path,
                 citation_label=hit.citation_label,
-                quoted_text=rendered_quote,
-                quote_verified=quote_ok,
+                quoted_text=raw_quote,
+                quote_verified=True,
                 para_from=hit.para_from,
                 para_to=hit.para_to,
                 page_from=hit.page_from,
@@ -273,13 +269,19 @@ def verify_and_assemble_answer(
             unverified_quotes_stripped=unverified_quotes,
         )
 
-    # Check inline case citations mentioned in generated prose against verified chunks
+    # Check inline case citations and statutory section refs against verified chunks
     allowed_case_cits: set[str] = set()
     for vc in verified_citations:
         hit = hit_by_id[vc.chunk_id]
         corpus_blob = f"{hit.heading_path} {hit.text} {hit.citation_label or ''}"
         for match in _CASE_CITATION_RE.findall(corpus_blob):
             allowed_case_cits.add(_norm_ws(match))
+
+    combined_source_text = " ".join(
+        f"{hit_by_id[vc.chunk_id].heading_path} {hit_by_id[vc.chunk_id].text}"
+        for vc in verified_citations
+    ).lower()
+    ungrounded_sections: list[str] = []
 
     def _scrub_unverified_inline_citations(text_val: object) -> str:
         nonlocal rejected_count
@@ -296,6 +298,19 @@ def verify_and_assemble_answer(
             return "[Unverified citation removed]"
 
         scrubbed = _CASE_CITATION_RE.sub(_repl, raw_str)
+
+        def _sec_repl(m: re.Match[str]) -> str:
+            nonlocal rejected_count
+            sec_num = m.group(1)
+            base_num = re.split(r"[\(\s]", sec_num.lower())[0]
+            if base_num and not re.search(rf"\b{re.escape(base_num)}\b", combined_source_text):
+                rejected_count += 1
+                if sec_num not in ungrounded_sections:
+                    ungrounded_sections.append(sec_num)
+                return "[Unverified section removed]"
+            return m.group(0)
+
+        scrubbed = _SECTION_NUM_RE.sub(_sec_repl, scrubbed)
 
         def _win_repl(_m: re.Match[str]) -> str:
             nonlocal rejected_count
@@ -321,25 +336,9 @@ def verify_and_assemble_answer(
         or "Legal information support only; verify current statute and binding precedent."
     )
 
-    # Flag specific statutory section numbers cited in prose that never appear in retrieved sources
-    combined_source_text = " ".join(
-        f"{hit_by_id[vc.chunk_id].heading_path} {hit_by_id[vc.chunk_id].text}"
-        for vc in verified_citations
-    ).lower()
-    prose_blob = f"{direct_answer} {applicable_provisions} {current_position}"
-    ungrounded_sections: list[str] = []
-    for sec_num in _SECTION_NUM_RE.findall(prose_blob):
-        base_num = re.split(r"[\(\s]", sec_num.lower())[0]
-        if (
-            base_num
-            and not re.search(rf"\b{re.escape(base_num)}\b", combined_source_text)
-            and sec_num not in ungrounded_sections
-        ):
-            ungrounded_sections.append(sec_num)
     if ungrounded_sections:
-        rejected_count += len(ungrounded_sections)
         warnings.append(
-            "Unverified statutory section reference(s) not found in retrieved chunks: "
+            "Unverified statutory section reference(s) removed (not found in retrieved chunks): "
             + ", ".join(f"s.{s}" for s in ungrounded_sections[:8])
         )
 

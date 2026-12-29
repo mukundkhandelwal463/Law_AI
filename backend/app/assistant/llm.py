@@ -67,6 +67,8 @@ class OpenWeightHTTPProvider(LLMProvider):
         self.timeout_seconds = timeout_seconds
         self._offline_fallback = offline_fallback
         self._fallback = LocalGroundedSynthesisLLMProvider()
+        self.last_fallback_used: bool = False
+        self.last_fallback_reason: str | None = None
 
     async def health_check(self) -> AdapterHealth:
         probe_path = "/api/tags" if self.provider == "ollama" else "/v1/models"
@@ -117,6 +119,8 @@ class OpenWeightHTTPProvider(LLMProvider):
             return None
 
     async def generate(self, system_prompt: str, user_prompt: str) -> str:
+        self.last_fallback_used = False
+        self.last_fallback_reason = None
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
                 if self.provider == "ollama":
@@ -124,7 +128,7 @@ class OpenWeightHTTPProvider(LLMProvider):
                         "model": self.model_name,
                         "stream": False,
                         "format": "json",
-                        "options": {"temperature": 0.1, "num_predict": 1400, "num_ctx": 8192},
+                        "options": {"temperature": 0.1, "num_predict": 1536, "num_ctx": 8192},
                         "messages": [
                             {"role": "system", "content": system_prompt},
                             {"role": "user", "content": user_prompt},
@@ -162,12 +166,16 @@ class OpenWeightHTTPProvider(LLMProvider):
                     return ""
                 msg = choices[0].get("message") or {}
                 return str(msg.get("content", ""))
-        except httpx.HTTPError:
+        except httpx.HTTPError as exc:
             if self._offline_fallback:
+                self.last_fallback_used = True
+                self.last_fallback_reason = type(exc).__name__
                 return await self._fallback.generate(system_prompt, user_prompt)
             raise
 
     async def stream(self, system_prompt: str, user_prompt: str) -> AsyncIterator[str]:
+        self.last_fallback_used = False
+        self.last_fallback_reason = None
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
             if self.provider == "ollama":
                 async with client.stream(
@@ -177,7 +185,7 @@ class OpenWeightHTTPProvider(LLMProvider):
                         "model": self.model_name,
                         "stream": True,
                         "format": "json",
-                        "options": {"temperature": 0.1, "num_predict": 1400, "num_ctx": 8192},
+                        "options": {"temperature": 0.1, "num_predict": 1536, "num_ctx": 8192},
                         "messages": [
                             {"role": "system", "content": system_prompt},
                             {"role": "user", "content": user_prompt},
